@@ -1,12 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { 
-  ChevronLeft, 
-  ChevronRight, 
-  MousePointer2, 
-  Square,
-  LayoutGrid,
+import {
+  ChevronLeft,
+  MousePointer2,
   Settings,
   MoreHorizontal
 } from 'lucide-react';
@@ -26,7 +23,9 @@ interface DraggableShapePaletteProps {
   onOpen3D?: () => void;
 }
 
-// Category Icons defined as inline SVGs to perfectly match the UI
+// ---------------------------------------------------------------------------
+// Tier-1 Category Icons
+// ---------------------------------------------------------------------------
 const CatIconShapes = () => (
   <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="1.5" fill="none">
     <rect x="4" y="4" width="16" height="16" />
@@ -105,168 +104,323 @@ const CatIconFillings = () => (
   </svg>
 );
 
-// Shape Icons for the grid (using standard SVG paths for accuracy)
-const IconRect = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <rect x="4" y="4" width="20" height="20" />
+// ---------------------------------------------------------------------------
+// Tier-2 Technical Elevation Glyphs
+// ---------------------------------------------------------------------------
+const G = ({ children }: { children: React.ReactNode }) => (
+  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.3]">
+    {children}
   </svg>
 );
 
-const IconArch = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <path d="M4 24V14a10 10 0 0 1 20 0v10z" />
-  </svg>
-);
+const IconRect = () => <G><rect x="4" y="4" width="20" height="20" /></G>;
 
-const IconU = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <path d="M4 4v10a10 10 0 0 0 20 0V4z" />
-  </svg>
-);
-
-const IconUMullion = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <path d="M4 4v10a10 10 0 0 0 20 0V4z" />
+const IconRect2 = () => (
+  <G>
+    <rect x="3" y="4" width="22" height="20" />
     <line x1="14" y1="4" x2="14" y2="24" />
-  </svg>
+  </G>
 );
 
-const IconMultiArch = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <path d="M4 24V12a10 10 0 0 1 20 0v12z" />
-    <line x1="14" y1="12" x2="14" y2="24" />
-    <line x1="4" y1="12" x2="24" y2="12" />
-  </svg>
+const IconRect3 = () => (
+  <G>
+    <rect x="2" y="4" width="24" height="20" />
+    <line x1="10" y1="4" x2="10" y2="24" />
+    <line x1="18" y1="4" x2="18" y2="24" />
+  </G>
 );
 
 const IconGrid4 = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
+  <G>
     <rect x="4" y="4" width="20" height="20" />
     <line x1="14" y1="4" x2="14" y2="24" />
     <line x1="4" y1="14" x2="24" y2="14" />
-  </svg>
+  </G>
 );
 
-const IconCircleShape = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <circle cx="14" cy="14" r="10" />
-  </svg>
+const IconArch = () => <G><path d="M4 24V14a10 10 0 0 1 20 0v10z" /></G>;
+
+const IconGothic = () => <G><path d="M14 3C9 8 5 12 5 24h18C23 12 19 8 14 3z" /></G>;
+
+const IconCircleShape = () => <G><circle cx="14" cy="14" r="10" /></G>;
+
+// Monorail: left half direct-glazed (plain), right half operable sash (inner box)
+const IconMonorail = () => (
+  <G>
+    <rect x="2" y="4" width="24" height="20" />
+    <line x1="14" y1="4" x2="14" y2="24" />
+    <rect x="15.5" y="6" width="9" height="16" />
+    <path d="M18 14h4m0 0l-1.6-1.6M22 14l-1.6 1.6" strokeWidth="1" />
+  </G>
 );
 
-const IconDLeft = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <path d="M18 4v20A10 10 0 0 1 18 4z" />
-    <line x1="18" y1="4" x2="18" y2="24" />
-  </svg>
+// 2-Track: two sashes, both with inner boxes + arrows
+const Icon2Track = () => (
+  <G>
+    <rect x="2" y="4" width="24" height="20" />
+    <rect x="3.5" y="6" width="9.5" height="16" />
+    <rect x="15" y="6" width="9.5" height="16" />
+    <path d="M6 14h3.5M9.5 14l-1.4-1.4M9.5 14l-1.4 1.4" strokeWidth="1" />
+    <path d="M22 14h-3.5m0 0l1.4-1.4m-1.4 1.4l1.4 1.4" strokeWidth="1" />
+  </G>
 );
 
-const IconDRight = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <path d="M10 4v20a10 10 0 0 0 0-20z" />
-    <line x1="10" y1="4" x2="10" y2="24" />
-  </svg>
+// 3-Track + Mesh: left panel cross-hatched
+const Icon3TrackMesh = () => (
+  <G>
+    <rect x="2" y="4" width="24" height="20" />
+    <line x1="14" y1="4" x2="14" y2="24" />
+    <path d="M4 22L12 6M4 17L10 6M4 12L7 6M8 22L12 14" strokeWidth="0.8" />
+    <path d="M12 22L4 6M12 17L6 6M12 12L9 6" strokeWidth="0.8" />
+    <rect x="15.5" y="6" width="9" height="16" />
+  </G>
 );
 
-const IconTriangle = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <polygon points="14,4 24,24 4,24" />
-  </svg>
+// Sliding + Fixed combination: upper sliding pair, bottom fixed
+const IconSlidingFixed = () => (
+  <G>
+    <rect x="2" y="3" width="24" height="22" />
+    <line x1="2" y1="18" x2="26" y2="18" />
+    <line x1="14" y1="3" x2="14" y2="18" />
+    <path d="M6 10h3M9 10l-1.2-1.2M9 10l-1.2 1.2" strokeWidth="0.9" />
+    <path d="M22 10h-3m0 0l1.2-1.2m-1.2 1.2l1.2 1.2" strokeWidth="0.9" />
+  </G>
 );
 
-const IconDiamond = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <polygon points="14,4 24,14 14,24 4,14" />
-  </svg>
+// Vertical sliding hung sash
+const IconVerticalSliding = () => (
+  <G>
+    <rect x="5" y="2" width="18" height="24" />
+    <line x1="5" y1="14" x2="23" y2="14" />
+    <path d="M14 5v4m0 0l-1.4-1.4M14 9l1.4-1.4" strokeWidth="1" />
+    <path d="M14 23v-4m0 0l-1.4 1.4m1.4-1.4l1.4 1.4" strokeWidth="1" />
+  </G>
 );
 
-const IconTrapezoid = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <polygon points="8,4 20,4 26,24 2,24" />
-  </svg>
+// 4-panel OXXO
+const IconOXXO = () => (
+  <G>
+    <rect x="1" y="5" width="26" height="18" />
+    <line x1="7.5" y1="5" x2="7.5" y2="23" />
+    <line x1="14" y1="5" x2="14" y2="23" />
+    <line x1="20.5" y1="5" x2="20.5" y2="23" />
+    <path d="M12.5 14h-3.5m0 0l1.3-1.3M9 14l1.3 1.3" strokeWidth="0.9" />
+    <path d="M15.5 14h3.5m0 0l-1.3-1.3m1.3 1.3l-1.3 1.3" strokeWidth="0.9" />
+  </G>
 );
 
-const IconPentagon = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <polygon points="14,4 26,12 21,24 7,24 2,12" />
-  </svg>
+// Casement single (hinged left)
+const IconCasementL = () => (
+  <G>
+    <rect x="4" y="3" width="20" height="22" />
+    <path d="M6 5l16 9L6 23" strokeDasharray="2.5 1.5" strokeWidth="1" />
+  </G>
 );
 
-const IconHexagon = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <polygon points="14,2 26,8 26,20 14,26 2,20 2,8" />
-  </svg>
+const IconCasementR = () => (
+  <G>
+    <rect x="4" y="3" width="20" height="22" />
+    <path d="M22 5L6 14l16 9" strokeDasharray="2.5 1.5" strokeWidth="1" />
+  </G>
 );
 
-const IconQuarterCircle = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <path d="M4 24V4a20 20 0 0 1 20 20H4z" />
-  </svg>
-);
-
-// Casement Specific Icons
 const IconCasementDouble = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
+  <G>
     <rect x="2" y="4" width="11" height="20" />
     <rect x="15" y="4" width="11" height="20" />
-  </svg>
+    <path d="M3.5 6l8 8-8 8" strokeDasharray="2 1.5" strokeWidth="0.8" />
+    <path d="M24.5 6l-8 8 8 8" strokeDasharray="2 1.5" strokeWidth="0.8" />
+  </G>
+);
+
+// Top hung: dashed V from top corners to bottom-center
+const IconTopHung = () => (
+  <G>
+    <rect x="4" y="4" width="20" height="20" />
+    <path d="M6 6l8 16L22 6" strokeDasharray="2.5 1.5" strokeWidth="1" />
+  </G>
+);
+
+const IconTiltTurn = () => (
+  <G>
+    <rect x="4" y="4" width="20" height="20" />
+    <path d="M6 22l8-16 8 16" strokeDasharray="2 1.5" strokeWidth="0.9" />
+    <path d="M6 6l16 8-16 8" strokeDasharray="1.5 1.5" strokeWidth="0.7" />
+  </G>
 );
 
 const IconCasementArchDouble = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
+  <G>
     <path d="M2 14v10h24V14A12 12 0 0 0 2 14z" />
-    <line x1="14" y1="2" x2="14" y2="24" />
+    <line x1="14" y1="4" x2="14" y2="24" />
     <line x1="2" y1="14" x2="26" y2="14" />
-  </svg>
+  </G>
 );
 
-const IconCasementGothic = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <path d="M14 2C8 8 4 12 4 24h20c0-12-4-16-10-22z" />
-  </svg>
+// French door: double leaves + mid rails + floor line
+const IconFrenchDoor = () => (
+  <G>
+    <rect x="4" y="2" width="20" height="24" />
+    <line x1="14" y1="2" x2="14" y2="26" />
+    <line x1="4" y1="16" x2="24" y2="16" />
+    <circle cx="12" cy="14" r="0.8" fill="currentColor" />
+    <circle cx="16" cy="14" r="0.8" fill="currentColor" />
+  </G>
 );
 
-const IconCasementCorner = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
-    <rect x="4" y="4" width="14" height="20" />
-    <rect x="18" y="10" width="8" height="14" />
-    <line x1="18" y1="10" x2="24" y2="6" />
-    <line x1="18" y1="24" x2="24" y2="20" />
-  </svg>
+const IconFrenchGeorgian = () => (
+  <G>
+    <rect x="4" y="2" width="20" height="24" />
+    <line x1="14" y1="2" x2="14" y2="26" />
+    <line x1="4" y1="16" x2="24" y2="16" />
+    <line x1="9" y1="2" x2="9" y2="16" strokeWidth="0.7" />
+    <line x1="19" y1="2" x2="19" y2="16" strokeWidth="0.7" />
+    <line x1="4" y1="9" x2="24" y2="9" strokeWidth="0.7" />
+  </G>
 );
 
-// Filling Icons
-const IconFillHatch = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
+// Georgian grids
+const IconGeorgian2x3 = () => (
+  <G>
     <rect x="4" y="4" width="20" height="20" />
-    <line x1="4" y1="24" x2="24" y2="4" />
-    <line x1="4" y1="18" x2="18" y2="4" />
-    <line x1="4" y1="12" x2="12" y2="4" />
-    <line x1="10" y1="24" x2="24" y2="10" />
-    <line x1="16" y1="24" x2="24" y2="16" />
-  </svg>
+    <line x1="10.5" y1="4" x2="10.5" y2="24" strokeWidth="0.8" />
+    <line x1="17.5" y1="4" x2="17.5" y2="24" strokeWidth="0.8" />
+    <line x1="4" y1="14" x2="24" y2="14" strokeWidth="0.8" />
+  </G>
 );
 
+const IconGeorgian2x2 = () => (
+  <G>
+    <rect x="4" y="4" width="20" height="20" />
+    <line x1="14" y1="4" x2="14" y2="24" strokeWidth="0.8" />
+    <line x1="4" y1="14" x2="24" y2="14" strokeWidth="0.8" />
+  </G>
+);
+
+const IconGeorgian3x3 = () => (
+  <G>
+    <rect x="4" y="4" width="20" height="20" />
+    <line x1="10.5" y1="4" x2="10.5" y2="24" strokeWidth="0.7" />
+    <line x1="17.5" y1="4" x2="17.5" y2="24" strokeWidth="0.7" />
+    <line x1="4" y1="10.5" x2="24" y2="10.5" strokeWidth="0.7" />
+    <line x1="4" y1="17.5" x2="24" y2="17.5" strokeWidth="0.7" />
+  </G>
+);
+
+// Bay windows (plan view)
+const IconBayL = () => (
+  <G>
+    <path d="M4 24V10h14l6 6v8" />
+    <line x1="18" y1="10" x2="18" y2="24" strokeWidth="0.8" />
+  </G>
+);
+
+const IconBayU = () => (
+  <G>
+    <path d="M3 24l5-14h12l5 14" />
+    <line x1="8" y1="10" x2="8" y2="24" strokeWidth="0.8" />
+    <line x1="20" y1="10" x2="20" y2="24" strokeWidth="0.8" />
+  </G>
+);
+
+const IconBow = () => (
+  <G>
+    <path d="M2 24l3-9 4-5h10l4 5 3 9" />
+    <line x1="5" y1="15" x2="5" y2="24" strokeWidth="0.6" />
+    <line x1="9" y1="10" x2="9" y2="24" strokeWidth="0.6" />
+    <line x1="19" y1="10" x2="19" y2="24" strokeWidth="0.6" />
+    <line x1="23" y1="15" x2="23" y2="24" strokeWidth="0.6" />
+  </G>
+);
+
+// Corner windows
+const IconCornerButt = () => (
+  <G>
+    <path d="M3 24V6h11v6l8 4v8z" />
+    <line x1="14" y1="6" x2="14" y2="24" strokeDasharray="2 1.5" strokeWidth="0.9" />
+  </G>
+);
+
+const IconCornerPost = () => (
+  <G>
+    <rect x="3" y="6" width="11" height="18" />
+    <rect x="16" y="12" width="9" height="12" />
+    <line x1="14" y1="6" x2="16" y2="12" strokeWidth="1.6" />
+  </G>
+);
+
+// Fillings
 const IconFillMesh = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
+  <G>
     <rect x="4" y="4" width="20" height="20" />
-    <line x1="4" y1="24" x2="24" y2="4" />
-    <line x1="4" y1="14" x2="14" y2="4" />
-    <line x1="14" y1="24" x2="24" y2="14" />
-    
-    <line x1="4" y1="4" x2="24" y2="24" />
-    <line x1="4" y1="14" x2="14" y2="24" />
-    <line x1="14" y1="4" x2="24" y2="14" />
-  </svg>
+    <line x1="4" y1="24" x2="24" y2="4" strokeWidth="0.7" />
+    <line x1="4" y1="14" x2="14" y2="4" strokeWidth="0.7" />
+    <line x1="14" y1="24" x2="24" y2="14" strokeWidth="0.7" />
+    <line x1="4" y1="4" x2="24" y2="24" strokeWidth="0.7" />
+    <line x1="4" y1="14" x2="14" y2="24" strokeWidth="0.7" />
+    <line x1="14" y1="4" x2="24" y2="14" strokeWidth="0.7" />
+  </G>
 );
 
-const IconFillDiamond = () => (
-  <svg viewBox="0 0 28 28" className="w-full h-full stroke-current fill-none stroke-[1.5]">
+const IconFrosted = () => (
+  <G>
     <rect x="4" y="4" width="20" height="20" />
-    <polygon points="14,4 24,14 14,24 4,14" />
-    <polygon points="14,8 20,14 14,20 8,14" />
-  </svg>
+    <circle cx="9" cy="10" r="0.7" fill="currentColor" />
+    <circle cx="15" cy="8" r="0.7" fill="currentColor" />
+    <circle cx="20" cy="12" r="0.7" fill="currentColor" />
+    <circle cx="11" cy="16" r="0.7" fill="currentColor" />
+    <circle cx="18" cy="19" r="0.7" fill="currentColor" />
+    <circle cx="8" cy="21" r="0.7" fill="currentColor" />
+  </G>
 );
 
+const IconGlassHole = () => (
+  <G>
+    <rect x="4" y="4" width="20" height="20" />
+    <circle cx="18" cy="10" r="4" />
+    <line x1="18" y1="7.5" x2="18" y2="12.5" strokeWidth="0.6" />
+    <line x1="15.5" y1="10" x2="20.5" y2="10" strokeWidth="0.6" />
+  </G>
+);
+
+const IconGlassHoleRect = () => (
+  <G>
+    <rect x="4" y="4" width="20" height="20" />
+    <rect x="14" y="7" width="7" height="5" strokeDasharray="1.5 1" />
+  </G>
+);
+
+// Sash operation glyphs
+const IconOpFixed = () => (
+  <G>
+    <rect x="4" y="4" width="20" height="20" />
+    <text x="14" y="18" textAnchor="middle" fontSize="9" fill="currentColor" stroke="none" fontWeight="bold">F</text>
+  </G>
+);
+
+const IconOpSlideL = () => (
+  <G>
+    <rect x="4" y="4" width="20" height="20" />
+    <path d="M19 14h-9m0 0l3-3m-3 3l3 3" strokeWidth="1.2" />
+  </G>
+);
+
+const IconOpSlideR = () => (
+  <G>
+    <rect x="4" y="4" width="20" height="20" />
+    <path d="M9 14h9m0 0l-3-3m3 3l-3 3" strokeWidth="1.2" />
+  </G>
+);
+
+const IconLouver = () => (
+  <G>
+    <rect x="4" y="4" width="20" height="20" />
+    <line x1="6" y1="9" x2="22" y2="9" />
+    <line x1="6" y1="13" x2="22" y2="13" />
+    <line x1="6" y1="17" x2="22" y2="17" />
+    <line x1="6" y1="21" x2="22" y2="21" />
+  </G>
+);
 
 type Category = {
   id: string;
@@ -280,29 +434,22 @@ const CATEGORIES: Category[] = [
     id: 'cursor',
     label: 'Cursor',
     icon: <MousePointer2 size={20} strokeWidth={1.5} />,
-    items: [] // No items, just selects cursor
+    items: []
   },
   {
     id: 'shapes',
     label: 'Shapes',
     icon: <CatIconShapes />,
     items: [
-      { id: 'shape-cursor', type: 'shape', label: 'Cursor', icon: <MousePointer2 size={24} className="m-auto stroke-[1.5]" /> },
-      { id: 'shape-rect', type: 'shape', label: 'Rectangle', icon: <IconRect /> },
-      { id: 'shape-arch', type: 'shape', label: 'Arch', icon: <IconArch /> },
-      { id: 'shape-u', type: 'shape', label: 'U-shape', icon: <IconU /> },
-      { id: 'shape-u-mullion', type: 'shape', label: 'U-mullion', icon: <IconUMullion /> },
-      { id: 'shape-multi-arch', type: 'shape', label: 'Multi-Arch', icon: <IconMultiArch /> },
-      { id: 'shape-grid-4', type: 'shape', label: 'Grid 4', icon: <IconGrid4 /> },
-      { id: 'shape-circle', type: 'shape', label: 'Circle', icon: <IconCircleShape /> },
-      { id: 'shape-d-left', type: 'shape', label: 'D-Left', icon: <IconDLeft /> },
-      { id: 'shape-d-right', type: 'shape', label: 'D-Right', icon: <IconDRight /> },
-      { id: 'shape-pentagon', type: 'shape', label: 'Pentagon', icon: <IconPentagon /> },
-      { id: 'shape-hexagon', type: 'shape', label: 'Hexagon', icon: <IconHexagon /> },
-      { id: 'shape-quarter-circle', type: 'shape', label: 'Quarter Circle', icon: <IconQuarterCircle /> },
-      { id: 'shape-triangle', type: 'shape', label: 'Triangle', icon: <IconTriangle /> },
-      { id: 'shape-diamond', type: 'shape', label: 'Diamond', icon: <IconDiamond /> },
-      { id: 'shape-trapezoid', type: 'shape', label: 'Trapezoid', icon: <IconTrapezoid /> },
+      { id: 'shape_rect_1', type: 'shape', label: '1 Panel Fixed', icon: <IconRect /> },
+      { id: 'shape_rect_2', type: 'shape', label: '2 Panel', icon: <IconRect2 /> },
+      { id: 'shape_rect_3', type: 'shape', label: '3 Panel', icon: <IconRect3 /> },
+      { id: 'shape_grid_4', type: 'shape', label: '4 Lite Grid', icon: <IconGrid4 /> },
+      { id: 'shape_arch_round', type: 'shape', label: 'Round Arch', icon: <IconArch /> },
+      { id: 'shape_arch_gothic', type: 'shape', label: 'Gothic Arch', icon: <IconGothic /> },
+      { id: 'shape_circle', type: 'shape', label: 'Circle', icon: <IconCircleShape /> },
+      { id: 'mullion_vertical', type: 'mullion', label: 'Add Mullion', icon: <IconRect2 /> },
+      { id: 'transom_horizontal', type: 'transom', label: 'Add Transom', icon: <IconGrid4 /> },
     ]
   },
   {
@@ -310,12 +457,15 @@ const CATEGORIES: Category[] = [
     label: 'Casement',
     icon: <CatIconCasement />,
     items: [
-      { id: 'casement-single', type: 'shape', label: 'Single', icon: <IconRect /> },
-      { id: 'casement-double', type: 'shape', label: 'Double', icon: <IconCasementDouble /> },
-      { id: 'casement-arch-double', type: 'shape', label: 'Arch Double', icon: <IconCasementArchDouble /> },
-      { id: 'casement-gothic', type: 'shape', label: 'Gothic', icon: <IconCasementGothic /> },
-      { id: 'casement-corner', type: 'shape', label: 'Corner', icon: <IconCasementCorner /> },
-      { id: 'casement-grid', type: 'shape', label: 'Grid', icon: <IconGrid4 /> },
+      { id: 'casement_single_left', type: 'shape', label: 'Casement Left', icon: <IconCasementL /> },
+      { id: 'casement_single_right', type: 'shape', label: 'Casement Right', icon: <IconCasementR /> },
+      { id: 'casement_double', type: 'shape', label: 'French Casement', icon: <IconCasementDouble /> },
+      { id: 'casement_top_hung', type: 'shape', label: 'Top Hung', icon: <IconTopHung /> },
+      { id: 'casement_tilt_turn', type: 'shape', label: 'Tilt & Turn', icon: <IconTiltTurn /> },
+      { id: 'casement_arch_double', type: 'shape', label: 'Arch Double', icon: <IconCasementArchDouble /> },
+      { id: 'door_french', type: 'shape', label: 'French Door', icon: <IconFrenchDoor /> },
+      { id: 'door_french_georgian', type: 'shape', label: 'French Door Georgian', icon: <IconFrenchGeorgian /> },
+      { id: 'casement_georgian', type: 'shape', label: 'Casement Georgian', icon: <IconGeorgian2x3 /> },
     ]
   },
   {
@@ -323,54 +473,88 @@ const CATEGORIES: Category[] = [
     label: 'Sliding',
     icon: <CatIconSliding />,
     items: [
-      { id: 'sliding-2', type: 'shape', label: '2 Panel', icon: <IconCasementDouble /> },
-      { id: 'sliding-3', type: 'shape', label: '3 Panel', icon: <IconCasementDouble /> },
+      { id: 'sliding_monorail', type: 'shape', label: 'Monorail (Fixed + Sash)', icon: <IconMonorail /> },
+      { id: 'sliding_2track', type: 'shape', label: '2-Track 2 Panel', icon: <Icon2Track /> },
+      { id: 'sliding_3panel', type: 'shape', label: '3 Panel Sliding', icon: <IconRect3 /> },
+      { id: 'sliding_3track_mesh', type: 'shape', label: '3-Track + Mesh Shutter', icon: <Icon3TrackMesh /> },
+      { id: 'sliding_with_fixed', type: 'shape', label: 'Sliding + Fixed', icon: <IconSlidingFixed /> },
+      { id: 'sliding_vertical', type: 'shape', label: 'Vertical Sliding (Hung)', icon: <IconVerticalSliding /> },
+      { id: 'sliding_4panel_oxxo', type: 'shape', label: '2-Track 4 Panel O-X-X-O', icon: <IconOXXO /> },
     ]
   },
   {
     id: 'slide_fold',
     label: 'Slide & Fold',
     icon: <CatIconSlideFold />,
-    items: []
+    items: [
+      { id: 'sliding_4panel_oxxo', type: 'shape', label: '4 Panel Patio', icon: <IconOXXO /> },
+      { id: 'door_french', type: 'shape', label: 'French Door', icon: <IconFrenchDoor /> },
+    ]
   },
   {
     id: 'grid',
-    label: 'Grid',
+    label: 'Georgian Grid',
     icon: <CatIconGrid />,
-    items: []
+    items: [
+      { id: 'grid_georgian_2x2', type: 'filling', label: 'Georgian 2×2', icon: <IconGeorgian2x2 /> },
+      { id: 'grid_georgian_2x3', type: 'filling', label: 'Georgian 2×3', icon: <IconGeorgian2x3 /> },
+      { id: 'grid_georgian_3x3', type: 'filling', label: 'Georgian 3×3', icon: <IconGeorgian3x3 /> },
+    ]
   },
   {
     id: 'bay',
     label: 'Bay',
     icon: <CatIconBay />,
-    items: []
+    items: [
+      { id: 'bay_l_90', type: 'shape', label: 'L-Type 90°', icon: <IconBayL /> },
+      { id: 'bay_u_135', type: 'shape', label: 'U-Type 135°', icon: <IconBayU /> },
+      { id: 'bay_bow_5', type: 'shape', label: '5-Facet Bow', icon: <IconBow /> },
+    ]
   },
   {
     id: 'arch',
     label: 'Arch',
     icon: <CatIconArch />,
-    items: []
+    items: [
+      { id: 'shape_arch_round', type: 'shape', label: 'Semi-Circular Arch', icon: <IconArch /> },
+      { id: 'shape_arch_gothic', type: 'shape', label: 'Gothic Arch', icon: <IconGothic /> },
+      { id: 'casement_arch_double', type: 'shape', label: 'Arch + Double', icon: <IconCasementArchDouble /> },
+    ]
   },
   {
     id: 'circle',
     label: 'Circle',
     icon: <CatIconCircle />,
-    items: []
+    items: [
+      { id: 'shape_circle', type: 'shape', label: 'Porthole', icon: <IconCircleShape /> },
+      { id: 'glass_hole_circle', type: 'filling', label: 'Glass Hole Ø', icon: <IconGlassHole /> },
+      { id: 'glass_hole_rect', type: 'filling', label: 'Glass Cutout Rect', icon: <IconGlassHoleRect /> },
+    ]
   },
   {
     id: 'specialty',
     label: 'Specialty',
     icon: <CatIconSpecialty />,
-    items: []
+    items: [
+      { id: 'specialty_corner_butt', type: 'shape', label: 'Glass-to-Glass 90° Corner', icon: <IconCornerButt /> },
+      { id: 'specialty_corner_post', type: 'shape', label: 'Corner Post 90°', icon: <IconCornerPost /> },
+      { id: 'sash_louver', type: 'shape', label: 'Louver', icon: <IconLouver /> },
+    ]
   },
   {
     id: 'fillings',
     label: 'Fillings',
     icon: <CatIconFillings />,
     items: [
-      { id: 'filling-hatch', type: 'filling', label: 'Hatch', icon: <IconFillHatch /> },
-      { id: 'filling-mesh', type: 'filling', label: 'Mesh', icon: <IconFillMesh /> },
-      { id: 'filling-diamond', type: 'filling', label: 'Diamond', icon: <IconFillDiamond /> },
+      { id: 'mesh_bug', type: 'filling', label: 'Insect Mesh', icon: <IconFillMesh /> },
+      { id: 'filling_frosted', type: 'filling', label: 'Frosted Glass', icon: <IconFrosted /> },
+      { id: 'glass_hole_circle', type: 'filling', label: 'Glass Hole', icon: <IconGlassHole /> },
+      { id: 'sash_fixed', type: 'filling', label: 'Make Fixed', icon: <IconOpFixed /> },
+      { id: 'sash_sliding_left', type: 'filling', label: 'Slide Left', icon: <IconOpSlideL /> },
+      { id: 'sash_sliding_right', type: 'filling', label: 'Slide Right', icon: <IconOpSlideR /> },
+      { id: 'sash_casement_left', type: 'filling', label: 'Casement Left', icon: <IconCasementL /> },
+      { id: 'sash_casement_right', type: 'filling', label: 'Casement Right', icon: <IconCasementR /> },
+      { id: 'sash_top_hung', type: 'filling', label: 'Top Hung', icon: <IconTopHung /> },
     ]
   },
   {
@@ -381,10 +565,10 @@ const CATEGORIES: Category[] = [
   }
 ];
 
-export default function DraggableShapePalette({ 
-  onSelectItem, 
-  onOpenQuote, 
-  onOpen3D 
+export default function DraggableShapePalette({
+  onSelectItem,
+  onOpenQuote,
+  onOpen3D
 }: DraggableShapePaletteProps) {
   const [activeCategory, setActiveCategory] = useState<string>('shapes');
   const [isSubPaletteOpen, setIsSubPaletteOpen] = useState(true);
@@ -398,7 +582,7 @@ export default function DraggableShapePalette({
 
   return (
     <div className="flex h-full select-none z-10 font-sans">
-      
+
       {/* Tier 1: Primary Vertical Strip */}
       <div className="flex flex-col w-[36px] bg-white border-r border-slate-200 py-2 items-center flex-shrink-0 z-20">
         <div className="flex-1 w-full flex flex-col gap-1 items-center overflow-y-auto hide-scrollbar pb-2">
@@ -411,8 +595,8 @@ export default function DraggableShapePalette({
               }}
               title={cat.label}
               className={`w-[32px] h-[32px] flex items-center justify-center rounded transition-colors ${
-                activeCategory === cat.id 
-                  ? 'bg-blue-50 text-blue-600' 
+                activeCategory === cat.id
+                  ? 'bg-blue-50 text-blue-600'
                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
               }`}
             >
@@ -420,11 +604,11 @@ export default function DraggableShapePalette({
             </button>
           ))}
         </div>
-        
+
         {/* Bottom Actions */}
         <div className="w-full flex flex-col items-center mt-2 border-t border-slate-200 pt-2 gap-2">
           {onOpenQuote && (
-            <button 
+            <button
               onClick={onOpenQuote}
               className="w-[28px] h-[70px] bg-blue-600 text-white rounded hover:bg-blue-700 transition-colors flex items-center justify-center"
               title="Quote"
@@ -435,7 +619,7 @@ export default function DraggableShapePalette({
             </button>
           )}
           {onOpen3D && (
-            <button 
+            <button
               onClick={onOpen3D}
               className="w-[28px] h-[70px] bg-slate-100 text-slate-700 border border-slate-200 rounded hover:bg-slate-200 transition-colors flex items-center justify-center mb-2"
               title="Draw / 3D"
@@ -449,7 +633,7 @@ export default function DraggableShapePalette({
       </div>
 
       {/* Tier 2: Secondary Expandable Grid */}
-      <div 
+      <div
         className={`relative bg-[#fafafa] border-r border-slate-200 transition-all duration-300 ease-in-out flex flex-col ${
           isSubPaletteOpen ? 'w-[130px]' : 'w-[4px] min-w-[4px] cursor-e-resize hover:bg-blue-300'
         }`}
@@ -459,21 +643,21 @@ export default function DraggableShapePalette({
           <>
             {/* Header */}
             <div className="flex items-center justify-end p-1">
-              <button 
+              <button
                 onClick={(e) => { e.stopPropagation(); setIsSubPaletteOpen(false); }}
                 className="w-[24px] h-[24px] flex items-center justify-center text-slate-400 hover:text-slate-700 rounded hover:bg-slate-200"
               >
                 <ChevronLeft size={16} />
               </button>
             </div>
-            
+
             {/* Grid */}
             <div className="flex-1 overflow-y-auto px-2 pb-4 hide-scrollbar">
               {currentCategory.items.length > 0 ? (
                 <div className="grid grid-cols-3 gap-1">
-                  {currentCategory.items.map((item) => (
+                  {currentCategory.items.map((item, i) => (
                     <div
-                      key={item.id}
+                      key={`${item.id}-${i}`}
                       draggable
                       onDragStart={(e) => handleDragStart(e, item)}
                       onClick={() => onSelectItem(item)}
@@ -500,7 +684,7 @@ export default function DraggableShapePalette({
           </>
         )}
       </div>
-      
+
       {/* Global styles for hide-scrollbar */}
       <style dangerouslySetInnerHTML={{__html: `
         .hide-scrollbar::-webkit-scrollbar {

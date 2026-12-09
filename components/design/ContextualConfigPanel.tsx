@@ -17,8 +17,18 @@ import {
   calculateProfileLength,
   calculateMeshArea,
   calculateHardwareQuantity,
+  calculateSashWeight,
+  selectSpiralBalance,
+  selectFrictionStay,
+  calculateColorSurchargePct,
   mm2ToSqFt,
 } from '@/lib/design/calculations';
+import {
+  splitPanelVertically,
+  splitPanelHorizontally,
+  deletePanel,
+  syncDividersFromPanels,
+} from '@/lib/design/templates';
 import {
   Sparkles,
   DollarSign,
@@ -64,6 +74,8 @@ interface ContextualConfigPanelProps {
   onSaveDesign: () => void;
   onContinueToQuotation: () => void;
   isSaving?: boolean;
+  showDims?: boolean;
+  onToggleDims?: (show: boolean) => void;
 }
 
 function OutlinedField({ label, children }: { label: string; children: React.ReactNode }) {
@@ -85,17 +97,29 @@ export function ContextualConfigPanel({
   onSaveDesign,
   onContinueToQuotation,
   isSaving = false,
+  showDims = true,
+  onToggleDims,
 }: ContextualConfigPanelProps) {
   const [activeTab, setActiveTab] = useState<'order' | 'color'>('order');
 
-  // Dual color toggle
-  const [dualColor, setDualColor] = useState(false);
-  const [interiorColor, setInteriorColor] = useState(design.profileColor || 'WHITE');
-  const [exteriorColor, setExteriorColor] = useState(design.profileColor || 'WHITE');
+  // Dual color — persisted on the design itself (PRD Videos 08/09)
+  const dualColor = design.dualColor?.enabled ?? false;
+  const interiorColor = design.dualColor?.interior ?? design.profileColor ?? 'WHITE';
+  const exteriorColor = design.dualColor?.exterior ?? design.profileColor ?? 'WHITE';
+  const setDualColorState = (enabled: boolean, interior?: string, exterior?: string) => {
+    onUpdateDesign({
+      ...design,
+      profileColor: interior ?? interiorColor,
+      dualColor: {
+        enabled,
+        interior: interior ?? interiorColor,
+        exterior: enabled ? exterior ?? exteriorColor : interior ?? interiorColor,
+      },
+    });
+  };
 
-  // Add screenshot unit and dim
+  // Screenshot unit (local display preference only)
   const [screenshotUnit, setScreenshotUnit] = useState('Millimeters');
-  const [showDim, setShowDim] = useState(false);
 
   const estimate = calculateWindowPrice(design);
 
@@ -144,138 +168,34 @@ export function ContextualConfigPanel({
   const selectedTransomIdx = (design.transoms || []).findIndex((t) => t.id === selectedId);
   const selectedTransom = selectedTransomIdx !== -1 ? design.transoms[selectedTransomIdx] : null;
 
-  // Split selected bay vertically
+  // Split selected bay vertically (shared, divider-synced)
   const handleSplitSelectedBay = () => {
     if (!selectedPanel) return;
-    const panelIdx = design.panels.findIndex((p) => p.id === selectedPanel.id);
-    if (panelIdx === -1) return;
-
-    const target = design.panels[panelIdx];
-    const halfW = (target.widthRatio || 1) / 2;
-
-    const panelA = {
-      ...target,
-      id: `panel-${Date.now()}-1`,
-      name: `A${panelIdx + 1}`,
-      widthRatio: halfW,
-    };
-    const panelB = {
-      ...target,
-      id: `panel-${Date.now()}-2`,
-      name: `A${panelIdx + 2}`,
-      xRatio: (target.xRatio || 0) + halfW,
-      widthRatio: halfW,
-      openingDirection: target.openingDirection === 'sliding_right' ? ('sliding_left' as const) : ('sliding_right' as const),
-      sashId: `sash-${Date.now()}-2`,
-      glassId: `glass-${Date.now()}-2`,
-    };
-
-    const newPanels = [...design.panels];
-    newPanels.splice(panelIdx, 1, panelA, panelB);
-    const renumbered = newPanels.map((p, i) => ({ ...p, name: `A${i + 1}` }));
-
-    // Recompute mullions
-    const newMullions = [];
-    let accumX = 0;
-    for (let i = 0; i < renumbered.length - 1; i++) {
-      accumX += renumbered[i].widthRatio;
-      newMullions.push({
-        id: `mullion-0${i + 1}`,
-        positionRatio: accumX,
-        width: 60,
-      });
+    const next = splitPanelVertically(design, selectedPanel.id);
+    if (next !== design) {
+      onUpdateDesign(next);
+      onSelectComponent(null);
     }
-
-    onUpdateDesign({
-      ...design,
-      panels: renumbered,
-      mullions: newMullions,
-    });
-    onSelectComponent({ type: 'panel', id: panelA.id });
   };
 
   // Split selected bay horizontally (Transom)
   const handleSplitSelectedBayHorizontally = () => {
     if (!selectedPanel) return;
-    const panelIdx = design.panels.findIndex((p) => p.id === selectedPanel.id);
-    if (panelIdx === -1) return;
-
-    const target = design.panels[panelIdx];
-    const topH = 0.35 * (target.heightRatio || 1);
-    const botH = 0.65 * (target.heightRatio || 1);
-
-    const cellTop = {
-      ...target,
-      id: `cell-${Date.now()}-top`,
-      name: `T${panelIdx + 1}`,
-      panelType: 'casement' as const,
-      openingDirection: 'top_hung' as const,
-      yRatio: target.yRatio || 0,
-      heightRatio: topH,
-      sashId: `sash-${Date.now()}-top`,
-      glassId: `glass-${Date.now()}-top`,
-    };
-    const cellBot = {
-      ...target,
-      id: `cell-${Date.now()}-bot`,
-      name: `B${panelIdx + 1}`,
-      yRatio: (target.yRatio || 0) + topH,
-      heightRatio: botH,
-      sashId: `sash-${Date.now()}-bot`,
-      glassId: `glass-${Date.now()}-bot`,
-    };
-
-    const nextPanels = [...design.panels];
-    nextPanels.splice(panelIdx, 1, cellTop, cellBot);
-
-    onUpdateDesign({
-      ...design,
-      panels: nextPanels,
-      transoms: [{ id: 'transom-01', positionRatio: 0.35, height: 60 }],
-    });
-    onSelectComponent({ type: 'panel', id: cellBot.id });
+    const next = splitPanelHorizontally(design, selectedPanel.id);
+    if (next !== design) {
+      onUpdateDesign(next);
+      onSelectComponent(null);
+    }
   };
 
-  // Delete selected bay
+  // Delete selected bay (shared, divider-synced)
   const handleDeleteSelectedBay = () => {
-    if (!selectedPanel || design.panels.length <= 1) return;
-    const panelIdx = design.panels.findIndex((p) => p.id === selectedPanel.id);
-    if (panelIdx === -1) return;
-
-    const deletedRatio = selectedPanel.widthRatio || (1 / design.panels.length);
-    const remaining = design.panels.filter((p) => p.id !== selectedPanel.id);
-    const bonusPerPanel = deletedRatio / remaining.length;
-
-    let accumX = 0;
-    const adjustedPanels = remaining.map((p, idx) => {
-      const newWidthRatio = (p.widthRatio || 1 / design.panels.length) + bonusPerPanel;
-      const res = {
-        ...p,
-        name: `A${idx + 1}`,
-        xRatio: accumX,
-        widthRatio: newWidthRatio,
-      };
-      accumX += newWidthRatio;
-      return res;
-    });
-
-    const newMullions = [];
-    let mX = 0;
-    for (let i = 0; i < adjustedPanels.length - 1; i++) {
-      mX += adjustedPanels[i].widthRatio;
-      newMullions.push({
-        id: `mullion-0${i + 1}`,
-        positionRatio: mX,
-        width: 60,
-      });
+    if (!selectedPanel) return;
+    const next = deletePanel(design, selectedPanel.id);
+    if (next !== design) {
+      onUpdateDesign(next);
+      onSelectComponent(null);
     }
-
-    onUpdateDesign({
-      ...design,
-      panels: adjustedPanels,
-      mullions: newMullions,
-    });
-    onSelectComponent(null);
   };
 
   // Delete Mullion & Merge Adjacent Openings
@@ -377,8 +297,9 @@ export function ContextualConfigPanel({
                 <input
                   type="text"
                   value={design.id || ''}
-                  onChange={(e) => updateField('id', e.target.value)}
-                  className="w-full text-xs font-medium focus:outline-none bg-transparent"
+                  readOnly
+                  className="w-full text-xs font-medium focus:outline-none bg-transparent text-slate-600"
+                  title="Window number is assigned by the project schedule"
                 />
               </OutlinedField>
 
@@ -433,14 +354,28 @@ export function ContextualConfigPanel({
 
               <OutlinedField label="glass">
                 <select
-                  value={`${design.defaultGlass.thickness}mm ${design.defaultGlass.glassType} ${design.defaultGlass.color === 'Clear' ? 'Non T' : design.defaultGlass.color}`}
-                  onChange={(e) => {}}
+                  value={
+                    design.defaultGlass.glassType === 'DGU / IGU'
+                      ? 'DGU 5-12-5'
+                      : design.defaultGlass.color === 'Frosted'
+                      ? '8mm Frosted'
+                      : design.defaultGlass.glassType === 'Toughened'
+                      ? '6mm Clear Toughened'
+                      : '5mm Clear Non T'
+                  }
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    if (v === '5mm Clear Non T') updateDefaultGlass({ glassType: 'Clear', thickness: 5, color: 'Clear', ratePerSqFt: 140 });
+                    else if (v === '6mm Clear Toughened') updateDefaultGlass({ glassType: 'Toughened', thickness: 6, color: 'Clear', ratePerSqFt: 180 });
+                    else if (v === '8mm Frosted') updateDefaultGlass({ glassType: 'Frosted', thickness: 8, color: 'Frosted', ratePerSqFt: 220 });
+                    else if (v === 'DGU 5-12-5') updateDefaultGlass({ glassType: 'DGU / IGU', thickness: 22, color: 'Clear', ratePerSqFt: 290 });
+                  }}
                   className="w-full text-xs font-medium focus:outline-none bg-transparent appearance-none"
                 >
                   <option value="5mm Clear Non T">5mm Clear Non T</option>
                   <option value="6mm Clear Toughened">6mm Clear Toughened</option>
                   <option value="8mm Frosted">8mm Frosted</option>
-                  <option value="DGU 5-9-5">DGU 5-9-5</option>
+                  <option value="DGU 5-12-5">DGU 5-12-5 (12A spacer)</option>
                 </select>
               </OutlinedField>
 
@@ -484,17 +419,28 @@ export function ContextualConfigPanel({
               <OutlinedField label="internal">
                 <select
                   value={interiorColor}
-                  onChange={(e) => {
-                    setInteriorColor(e.target.value);
-                    if (!dualColor) setExteriorColor(e.target.value);
-                    updateField('profileColor', e.target.value);
-                  }}
+                  onChange={(e) => setDualColorState(dualColor, e.target.value, exteriorColor)}
                   className="w-full text-xs font-medium focus:outline-none bg-transparent appearance-none"
                 >
                   <option value="WHITE">WHITE</option>
                   <option value="MAHOGANY">MAHOGANY</option>
                   <option value="GOLDEN OAK">GOLDEN OAK</option>
                   <option value="ANTHRACITE GREY">ANTHRACITE GREY</option>
+                  <option value="JET BLACK">JET BLACK</option>
+                </select>
+              </OutlinedField>
+
+              <OutlinedField label="external">
+                <select
+                  value={exteriorColor}
+                  onChange={(e) => setDualColorState(true, interiorColor, e.target.value)}
+                  className="w-full text-xs font-medium focus:outline-none bg-transparent appearance-none"
+                >
+                  <option value="WHITE">WHITE</option>
+                  <option value="MAHOGANY">MAHOGANY</option>
+                  <option value="GOLDEN OAK">GOLDEN OAK</option>
+                  <option value="ANTHRACITE GREY">ANTHRACITE GREY</option>
+                  <option value="JET BLACK">JET BLACK</option>
                 </select>
               </OutlinedField>
 
@@ -593,8 +539,8 @@ export function ContextualConfigPanel({
                     <div className="relative">
                       <input
                         type="checkbox"
-                        checked={showDim}
-                        onChange={(e) => setShowDim(e.target.checked)}
+                        checked={showDims}
+                        onChange={(e) => onToggleDims && onToggleDims(e.target.checked)}
                         className="sr-only peer"
                       />
                       <div className="w-7 h-4 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-blue-500"></div>
@@ -616,6 +562,365 @@ export function ContextualConfigPanel({
                   </OutlinedField>
                 </div>
               </div>
+
+              {/* ===================================================== */}
+              {/* CONTEXTUAL SELECTED-ELEMENT INSPECTOR                 */}
+              {/* ===================================================== */}
+              {selectedPanel && (
+                <div className="mt-3 border-t border-slate-200 pt-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-800 uppercase text-[10px]">
+                      {selectedPanel.name || 'bay'} · {selectedPanel.isMeshShutter ? 'mesh shutter' : selectedPanel.panelType}
+                    </span>
+                    {selectedGlassDetails && !selectedPanel.isMeshShutter && (
+                      <span className="text-[10px] font-mono text-slate-500">
+                        glass {selectedGlassDetails.width}×{selectedGlassDetails.height}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Mesh shutter reinforcing transom */}
+                  {selectedPanel.isMeshShutter && (
+                    <label className="flex items-center justify-between cursor-pointer">
+                      <span className="text-[10px] font-medium text-slate-700">Reinforcing mullion on mesh</span>
+                      <input
+                        type="checkbox"
+                        checked={selectedPanel.meshTransomRatio !== undefined}
+                        onChange={(e) => {
+                          onUpdateDesign({
+                            ...design,
+                            panels: design.panels.map((p) =>
+                              p.id === selectedPanel.id
+                                ? { ...p, meshTransomRatio: e.target.checked ? 0.5 : undefined }
+                                : p
+                            ),
+                          });
+                        }}
+                      />
+                    </label>
+                  )}
+
+                  {/* Georgian bar configuration */}
+                  {!selectedPanel.isMeshShutter && (
+                    <div className="space-y-1.5">
+                      <label className="flex items-center justify-between cursor-pointer">
+                        <span className="text-[10px] font-medium text-slate-700">Georgian bar grid</span>
+                        <input
+                          type="checkbox"
+                          checked={selectedPanel.georgianGrid?.enabled ?? false}
+                          onChange={(e) => {
+                            onUpdateDesign({
+                              ...design,
+                              panels: design.panels.map((p) =>
+                                p.id === selectedPanel.id
+                                  ? {
+                                      ...p,
+                                      georgianGrid: e.target.checked
+                                        ? {
+                                            enabled: true,
+                                            profileWidthMm: 18,
+                                            rows: 1,
+                                            cols: 2,
+                                            color: 'White',
+                                            type: 'internal_dgu',
+                                          }
+                                        : undefined,
+                                    }
+                                  : p
+                              ),
+                            });
+                          }}
+                        />
+                      </label>
+                      {selectedPanel.georgianGrid?.enabled && (
+                        <div className="grid grid-cols-3 gap-1.5">
+                          <OutlinedField label="h bars">
+                            <input
+                              type="number"
+                              min={0}
+                              max={6}
+                              value={selectedPanel.georgianGrid.rows}
+                              onChange={(e) => {
+                                const rows = Math.max(0, Math.min(6, Number(e.target.value) || 0));
+                                onUpdateDesign({
+                                  ...design,
+                                  panels: design.panels.map((p) =>
+                                    p.id === selectedPanel.id
+                                      ? { ...p, georgianGrid: { ...p.georgianGrid!, rows } }
+                                      : p
+                                  ),
+                                });
+                              }}
+                              className="w-full text-xs font-medium focus:outline-none bg-transparent"
+                            />
+                          </OutlinedField>
+                          <OutlinedField label="v bars">
+                            <input
+                              type="number"
+                              min={0}
+                              max={6}
+                              value={selectedPanel.georgianGrid.cols}
+                              onChange={(e) => {
+                                const cols = Math.max(0, Math.min(6, Number(e.target.value) || 0));
+                                onUpdateDesign({
+                                  ...design,
+                                  panels: design.panels.map((p) =>
+                                    p.id === selectedPanel.id
+                                      ? { ...p, georgianGrid: { ...p.georgianGrid!, cols } }
+                                      : p
+                                  ),
+                                });
+                              }}
+                              className="w-full text-xs font-medium focus:outline-none bg-transparent"
+                            />
+                          </OutlinedField>
+                          <OutlinedField label="bar mm">
+                            <select
+                              value={selectedPanel.georgianGrid.profileWidthMm}
+                              onChange={(e) => {
+                                const profileWidthMm = Number(e.target.value) as 18 | 24 | 26;
+                                onUpdateDesign({
+                                  ...design,
+                                  panels: design.panels.map((p) =>
+                                    p.id === selectedPanel.id
+                                      ? { ...p, georgianGrid: { ...p.georgianGrid!, profileWidthMm } }
+                                      : p
+                                  ),
+                                });
+                              }}
+                              className="w-full text-xs font-medium focus:outline-none bg-transparent appearance-none"
+                            >
+                              <option value={18}>18</option>
+                              <option value={24}>24</option>
+                              <option value={26}>26</option>
+                            </select>
+                          </OutlinedField>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* CNC glass cutouts */}
+                  {!selectedPanel.isMeshShutter && (
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-medium text-slate-700">Glass cutouts (CNC)</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cut = {
+                              id: `cut-${Date.now()}`,
+                              shape: 'circle' as const,
+                              diameterMm: 150,
+                              xMm: 200,
+                              yMm: 200,
+                            };
+                            onUpdateDesign({
+                              ...design,
+                              panels: design.panels.map((p) =>
+                                p.id === selectedPanel.id
+                                  ? { ...p, cutouts: [...(p.cutouts || []), cut] }
+                                  : p
+                              ),
+                            });
+                          }}
+                          className="text-[10px] font-bold text-blue-600 bg-blue-50 border border-blue-200 rounded px-1.5 py-0.5 hover:bg-blue-100"
+                        >
+                          + hole
+                        </button>
+                      </div>
+                      {(selectedPanel.cutouts || []).map((cut) => (
+                        <div key={cut.id} className="flex items-center gap-1">
+                          <OutlinedField label="Ø mm">
+                            <input
+                              type="number"
+                              value={cut.diameterMm || 150}
+                              onChange={(e) => {
+                                const diameterMm = Number(e.target.value) || 150;
+                                onUpdateDesign({
+                                  ...design,
+                                  panels: design.panels.map((p) =>
+                                    p.id === selectedPanel.id
+                                      ? {
+                                          ...p,
+                                          cutouts: (p.cutouts || []).map((c) =>
+                                            c.id === cut.id ? { ...c, diameterMm } : c
+                                          ),
+                                        }
+                                      : p
+                                  ),
+                                });
+                              }}
+                              className="w-full text-xs font-medium focus:outline-none bg-transparent"
+                            />
+                          </OutlinedField>
+                          <OutlinedField label="x mm">
+                            <input
+                              type="number"
+                              value={cut.xMm}
+                              onChange={(e) => {
+                                const xMm = Number(e.target.value) || 0;
+                                onUpdateDesign({
+                                  ...design,
+                                  panels: design.panels.map((p) =>
+                                    p.id === selectedPanel.id
+                                      ? {
+                                          ...p,
+                                          cutouts: (p.cutouts || []).map((c) =>
+                                            c.id === cut.id ? { ...c, xMm } : c
+                                          ),
+                                        }
+                                      : p
+                                  ),
+                                });
+                              }}
+                              className="w-full text-xs font-medium focus:outline-none bg-transparent"
+                            />
+                          </OutlinedField>
+                          <OutlinedField label="y mm">
+                            <input
+                              type="number"
+                              value={cut.yMm}
+                              onChange={(e) => {
+                                const yMm = Number(e.target.value) || 0;
+                                onUpdateDesign({
+                                  ...design,
+                                  panels: design.panels.map((p) =>
+                                    p.id === selectedPanel.id
+                                      ? {
+                                          ...p,
+                                          cutouts: (p.cutouts || []).map((c) =>
+                                            c.id === cut.id ? { ...c, yMm } : c
+                                          ),
+                                        }
+                                      : p
+                                  ),
+                                });
+                              }}
+                              className="w-full text-xs font-medium focus:outline-none bg-transparent"
+                            />
+                          </OutlinedField>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onUpdateDesign({
+                                ...design,
+                                panels: design.panels.map((p) =>
+                                  p.id === selectedPanel.id
+                                    ? { ...p, cutouts: (p.cutouts || []).filter((c) => c.id !== cut.id) }
+                                    : p
+                                ),
+                              });
+                            }}
+                            className="text-slate-400 hover:text-rose-500 mb-2"
+                            title="Remove cutout"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Hardware engineering read-outs */}
+                  {selectedPanel.openingDirection === 'top_hung' && selectedGlassDetails && (() => {
+                    const dims = calculatePanelDimensions(design, selectedPanelIdx);
+                    const stay = selectFrictionStay(dims.height);
+                    return (
+                      <div className={`text-[10px] rounded px-2 py-1.5 border ${stay.valid ? 'bg-slate-50 border-slate-200 text-slate-600' : 'bg-rose-50 border-rose-300 text-rose-700'}`}>
+                        Friction stay: <b>{stay.sizeInch}&quot; Heavy-Duty SS304</b> (sash {dims.height}mm{stay.valid ? '' : ' — outside 350–1200mm range'})
+                      </div>
+                    );
+                  })()}
+
+                  {(selectedPanel.openingDirection === 'sliding_up' || selectedPanel.openingDirection === 'sliding_down') && selectedGlassDetails && (() => {
+                    const weight = calculateSashWeight(
+                      selectedGlassDetails.width,
+                      selectedGlassDetails.height,
+                      selectedGlassDetails.thickness
+                    );
+                    const bal = selectSpiralBalance(weight);
+                    return (
+                      <div className={`text-[10px] rounded px-2 py-1.5 border ${bal.valid ? 'bg-slate-50 border-slate-200 text-slate-600' : 'bg-rose-50 border-rose-300 text-rose-700'}`}>
+                        Sash weight <b>{weight}kg</b> → spiral balance <b>{bal.rating}</b> ({bal.perSideTensionKg}kg per side)
+                      </div>
+                    );
+                  })()}
+                </div>
+              )}
+
+              {/* Bay window configuration */}
+              {design.bayWindow?.enabled && (
+                <div className="mt-3 border-t border-slate-200 pt-3 space-y-1.5">
+                  <span className="font-bold text-slate-800 uppercase text-[10px]">bay window</span>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <OutlinedField label="angle">
+                      <select
+                        value={design.bayWindow.angleDeg}
+                        onChange={(e) => {
+                          const angleDeg = Number(e.target.value);
+                          onUpdateDesign({
+                            ...design,
+                            bayWindow: { ...design.bayWindow!, angleDeg },
+                          });
+                        }}
+                        className="w-full text-xs font-medium focus:outline-none bg-transparent appearance-none"
+                      >
+                        <option value={90}>90° (box)</option>
+                        <option value={135}>135° (splayed)</option>
+                        <option value={150}>150° (bow)</option>
+                      </select>
+                    </OutlinedField>
+                    <OutlinedField label="projection">
+                      <div className="flex items-center gap-1">
+                        <input
+                          type="number"
+                          value={design.bayWindow.projectionMm}
+                          onChange={(e) => {
+                            const projectionMm = Number(e.target.value) || 0;
+                            onUpdateDesign({
+                              ...design,
+                              bayWindow: { ...design.bayWindow!, projectionMm },
+                            });
+                          }}
+                          className="flex-1 w-full text-xs font-medium focus:outline-none bg-transparent"
+                        />
+                        <span className="text-slate-500 font-medium">mm</span>
+                      </div>
+                    </OutlinedField>
+                  </div>
+                </div>
+              )}
+
+              {/* Corner joint configuration */}
+              {design.cornerJoint?.enabled && (
+                <div className="mt-3 border-t border-slate-200 pt-3 space-y-1.5">
+                  <span className="font-bold text-slate-800 uppercase text-[10px]">90° corner joint</span>
+                  <OutlinedField label="joint type">
+                    <select
+                      value={design.cornerJoint.jointType}
+                      onChange={(e) => {
+                        onUpdateDesign({
+                          ...design,
+                          cornerJoint: {
+                            ...design.cornerJoint!,
+                            jointType: e.target.value as 'butt_glazed' | 'corner_post',
+                          },
+                        });
+                      }}
+                      className="w-full text-xs font-medium focus:outline-none bg-transparent appearance-none"
+                    >
+                      <option value="butt_glazed">Glass to Glass (Butt Glazed)</option>
+                      <option value="corner_post">Heavy Aluminium 90° Corner Post</option>
+                    </select>
+                  </OutlinedField>
+                  {design.cornerJoint.jointType === 'butt_glazed' && (
+                    <p className="text-[10px] text-slate-500">
+                      Butt pane auto-offset: −(glass {design.defaultGlass.thickness}mm + {design.cornerJoint.siliconeGapMm}mm silicone).
+                    </p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -624,10 +929,31 @@ export function ContextualConfigPanel({
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-slate-800">Dual Color</span>
                 <label className="relative inline-flex items-center cursor-pointer">
-                  <input type="checkbox" checked={dualColor} onChange={(e) => setDualColor(e.target.checked)} className="sr-only peer" />
+                  <input type="checkbox" checked={dualColor} onChange={(e) => setDualColorState(e.target.checked)} className="sr-only peer" />
                   <div className="w-9 h-5 bg-slate-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
                 </label>
               </div>
+
+              {/* Live foil surcharge + reinforcement rule feedback */}
+              {(() => {
+                const s = calculateColorSurchargePct(design);
+                return (
+                  <div className="text-[10px] text-slate-500 space-y-1">
+                    {s.pct > 0 ? (
+                      <p>
+                        Foil lamination surcharge: <span className="font-bold text-slate-700">+{s.pct}%</span> on profile rates.
+                      </p>
+                    ) : (
+                      <p>Base white profile — no lamination surcharge.</p>
+                    )}
+                    {s.needsSteelReinforcement && (
+                      <p className="text-amber-600 font-semibold">
+                        ⚠ Dark exterior foil: 1.5mm galvanized steel reinforcement enforced (thermal expansion rule).
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
 
               <div>
                 <h4 className="text-[10px] font-bold text-slate-500 uppercase mb-2">Interior Profile Color</h4>
@@ -636,11 +962,7 @@ export function ContextualConfigPanel({
                     <button
                       key={`int-${swatch.name}`}
                       type="button"
-                      onClick={() => {
-                        setInteriorColor(swatch.name);
-                        if (!dualColor) setExteriorColor(swatch.name);
-                        updateField('profileColor', swatch.name);
-                      }}
+                      onClick={() => setDualColorState(dualColor, swatch.name, exteriorColor)}
                       className={`flex flex-col items-center justify-center p-2 rounded border ${interiorColor === swatch.name ? 'border-blue-500 bg-blue-50' : 'border-slate-200 hover:bg-slate-50'}`}
                     >
                       <div className="w-6 h-6 rounded-full border border-slate-300 mb-1" style={{ backgroundColor: swatch.hex }} />
@@ -658,10 +980,7 @@ export function ContextualConfigPanel({
                       <button
                         key={`ext-${swatch.name}`}
                         type="button"
-                        onClick={() => {
-                          setExteriorColor(swatch.name);
-                          // Exterior color updating logic could go here
-                        }}
+                        onClick={() => setDualColorState(true, interiorColor, swatch.name)}
                         className={`flex flex-col items-center justify-center p-2 rounded border ${exteriorColor === swatch.name ? 'border-blue-500 bg-blue-50' : 'border-slate-200 hover:bg-slate-50'}`}
                       >
                         <div className="w-6 h-6 rounded-full border border-slate-300 mb-1" style={{ backgroundColor: swatch.hex }} />

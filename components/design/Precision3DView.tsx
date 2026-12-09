@@ -39,7 +39,9 @@ export const Precision3DView: React.FC<Precision3DViewProps> = ({ design, onClos
   const animatedSashesRef = useRef<Array<{
     group: THREE.Group;
     type: 'sliding' | 'casement';
+    axis?: 'x' | 'y';
     initialX: number;
+    initialY?: number;
     initialRotY: number;
     maxTravel: number;
     direction: number;
@@ -198,7 +200,11 @@ export const Precision3DView: React.FC<Precision3DViewProps> = ({ design, onClos
         const progress = (Math.sin(Date.now() * 0.0025) + 1) / 2;
         animatedSashesRef.current.forEach((item) => {
           if (item.type === 'sliding') {
-            item.group.position.x = item.initialX + item.maxTravel * item.direction * progress;
+            if (item.axis === 'y') {
+              item.group.position.y = (item.initialY ?? 0) + item.maxTravel * item.direction * progress;
+            } else {
+              item.group.position.x = item.initialX + item.maxTravel * item.direction * progress;
+            }
           } else if (item.type === 'casement') {
             item.group.rotation.y = item.initialRotY + THREE.MathUtils.degToRad(35) * item.direction * progress;
           }
@@ -254,27 +260,49 @@ export const Precision3DView: React.FC<Precision3DViewProps> = ({ design, onClos
     const windowGroup = new THREE.Group();
     windowGroupRef.current = windowGroup;
 
-    // Materials
-    const color = design.profileColor || (design as any).color || 'pure_white';
-    const frameColorHex =
-      color === 'anthracite'
-        ? 0x242831
-        : color === 'golden_oak'
-        ? 0x6e4324
-        : color === 'bronze'
-        ? 0x3e3229
-        : 0xf1f5f9; // Pure White Architectural UPVC/Aluminium
+    // Materials — dual-color foil lamination support (PRD Videos 08/09)
+    const foilHex = (name: string): number => {
+      const c = (name || '').toUpperCase();
+      if (c.includes('ANTHRACITE')) return 0x383e42;
+      if (c.includes('BLACK')) return 0x111111;
+      if (c.includes('MAHOGANY')) return 0x4a1d1d;
+      if (c.includes('OAK') || c === 'GOLDEN_OAK') return 0xc28945;
+      if (c.includes('BRONZE')) return 0x594a3d;
+      if (c === 'ANTHRACITE') return 0x242831;
+      return 0xf1f5f9; // Pure White Architectural uPVC/Aluminium
+    };
 
-    const frameMat = new THREE.MeshStandardMaterial({
-      color: frameColorHex,
-      roughness: 0.35,
-      metalness: 0.15,
-    });
+    const interiorHex = foilHex(design.dualColor?.enabled ? design.dualColor.interior : design.profileColor || 'WHITE');
+    const exteriorHex = foilHex(design.dualColor?.enabled ? design.dualColor.exterior : design.profileColor || 'WHITE');
 
-    const sashMat = new THREE.MeshStandardMaterial({
-      color: frameColorHex,
-      roughness: 0.3,
-      metalness: 0.2,
+    const interiorFaceMat = new THREE.MeshStandardMaterial({ color: interiorHex, roughness: 0.35, metalness: 0.15 });
+    const exteriorFaceMat = new THREE.MeshStandardMaterial({ color: exteriorHex, roughness: 0.35, metalness: 0.15 });
+    // Box face order: +x, -x, +y, -y, +z (interior/front), -z (exterior/back)
+    const dualProfileMats: THREE.Material[] = [
+      exteriorFaceMat,
+      exteriorFaceMat,
+      exteriorFaceMat,
+      exteriorFaceMat,
+      interiorFaceMat,
+      exteriorFaceMat,
+    ];
+    const frameMat = design.dualColor?.enabled ? (dualProfileMats as any) : interiorFaceMat;
+
+    const sashMat = design.dualColor?.enabled
+      ? (dualProfileMats as any)
+      : new THREE.MeshStandardMaterial({
+          color: interiorHex,
+          roughness: 0.3,
+          metalness: 0.2,
+        });
+
+    const georgianMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4, metalness: 0.1 });
+    const meshWeaveMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      transparent: true,
+      opacity: 0.4,
+      roughness: 0.9,
+      side: THREE.DoubleSide,
     });
 
     const glassMat = new THREE.MeshPhysicalMaterial({
@@ -288,7 +316,7 @@ export const Precision3DView: React.FC<Precision3DViewProps> = ({ design, onClos
     });
 
     const louverMat = new THREE.MeshStandardMaterial({
-      color: frameColorHex,
+      color: interiorHex,
       roughness: 0.4,
       metalness: 0.3,
     });
@@ -526,12 +554,78 @@ export const Precision3DView: React.FC<Precision3DViewProps> = ({ design, onClos
 
         const panelGroup = new THREE.Group();
         const isFrontTrack = idx % 2 === 0;
-        const zOffset = p.panelType === 'sliding'
-          ? (panelCount === 3 ? (idx - 1) * 0.22 : (isFrontTrack ? 0.16 : -0.16))
-          : 0;
+        // Track depth: explicit trackIndex wins (3-track mesh systems); monorail
+        // keeps the fixed pane flush and raises the single sash; else alternate.
+        let zOffset = 0;
+        if (p.trackIndex) {
+          zOffset = (p.trackIndex - 2) * 0.24;
+        } else if (design.isMonorail) {
+          zOffset = p.panelType === 'sliding' ? 0.2 : -0.08;
+        } else if (p.panelType === 'sliding') {
+          zOffset = panelCount === 3 ? (idx - 1) * 0.22 : isFrontTrack ? 0.16 : -0.16;
+        }
         panelGroup.position.set(pX, pY, zOffset);
 
-        if (p.panelType === 'louver') {
+        // Helper: internal Georgian colonial bars sandwiched in the glass
+        const addGeorgianBars = (parent: THREE.Object3D, gW: number, gH: number) => {
+          const cfg = p.georgianGrid;
+          if (!cfg?.enabled) return;
+          const barT = Math.max(0.12, (cfg.profileWidthMm || 18) / 100);
+          for (let r = 1; r <= cfg.rows; r++) {
+            const bar = new THREE.Mesh(new THREE.BoxGeometry(gW, barT, 0.05), georgianMat);
+            bar.position.set(0, -gH / 2 + (gH * r) / (cfg.rows + 1), 0);
+            parent.add(bar);
+          }
+          for (let c = 1; c <= cfg.cols; c++) {
+            const bar = new THREE.Mesh(new THREE.BoxGeometry(barT, gH, 0.05), georgianMat);
+            bar.position.set(-gW / 2 + (gW * c) / (cfg.cols + 1), 0, 0);
+            parent.add(bar);
+          }
+        };
+
+        if (p.isMeshShutter) {
+          // ==========================================
+          // 3D INDEPENDENT MESH SHUTTER (OUTER 3RD TRACK)
+          // ==========================================
+          const shutterGroup = new THREE.Group();
+          const mTop = new THREE.Mesh(new THREE.BoxGeometry(pW, sashFace * 0.8, sashDepth * 0.8), sashMat);
+          mTop.position.set(0, pH / 2 - (sashFace * 0.8) / 2, 0);
+          const mBot = new THREE.Mesh(new THREE.BoxGeometry(pW, sashFace * 0.8, sashDepth * 0.8), sashMat);
+          mBot.position.set(0, -pH / 2 + (sashFace * 0.8) / 2, 0);
+          const mLeft = new THREE.Mesh(new THREE.BoxGeometry(sashFace * 0.8, pH, sashDepth * 0.8), sashMat);
+          mLeft.position.set(-pW / 2 + (sashFace * 0.8) / 2, 0, 0);
+          const mRight = new THREE.Mesh(new THREE.BoxGeometry(sashFace * 0.8, pH, sashDepth * 0.8), sashMat);
+          mRight.position.set(pW / 2 - (sashFace * 0.8) / 2, 0, 0);
+          shutterGroup.add(mTop, mBot, mLeft, mRight);
+
+          // Woven insect mesh plane
+          const weave = new THREE.Mesh(
+            new THREE.PlaneGeometry(pW - sashFace * 1.6, pH - sashFace * 1.6),
+            meshWeaveMat
+          );
+          shutterGroup.add(weave);
+
+          // Reinforcing stiffener transom across the mesh
+          if (p.meshTransomRatio !== undefined) {
+            const stiffener = new THREE.Mesh(
+              new THREE.BoxGeometry(pW - sashFace * 1.2, 0.3, sashDepth * 0.7),
+              sashMat
+            );
+            stiffener.position.set(0, pH / 2 - pH * p.meshTransomRatio, 0);
+            shutterGroup.add(stiffener);
+          }
+
+          panelGroup.add(shutterGroup);
+          animatedSashesRef.current.push({
+            group: shutterGroup,
+            type: 'sliding',
+            axis: 'x',
+            initialX: 0,
+            initialRotY: 0,
+            maxTravel: pW * 0.75,
+            direction: p.openingDirection === 'sliding_left' ? -1 : 1,
+          });
+        } else if (p.panelType === 'louver') {
           // ==========================================
           // 3D LOUVER VENTILATION SLATS
           // ==========================================
@@ -561,9 +655,9 @@ export const Precision3DView: React.FC<Precision3DViewProps> = ({ design, onClos
             slat.castShadow = true;
             panelGroup.add(slat);
           }
-        } else if (p.panelType === 'casement') {
+        } else if (p.panelType === 'casement' || p.panelType === 'door') {
           // ==========================================
-          // 3D OPENING CASEMENT SASH (HINGED PERSPECTIVE)
+          // 3D OPENING CASEMENT SASH / FRENCH DOOR LEAF (HINGED PERSPECTIVE)
           // ==========================================
           const casementGroup = new THREE.Group();
           const isHingedLeft = p.openingDirection === 'casement_left';
@@ -593,11 +687,27 @@ export const Precision3DView: React.FC<Precision3DViewProps> = ({ design, onClos
           const gH = pH - sashFace * 2;
           const glass = new THREE.Mesh(new THREE.BoxGeometry(gW, gH, 0.08), glassMat);
           innerSashGroup.add(glass);
+          addGeorgianBars(innerSashGroup, gW, gH);
 
-          // Handle on opposite side of hinge
-          const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.75, 16), handleMat);
-          handle.position.set(isHingedLeft ? pW / 2 - sashFace / 2 : -pW / 2 + sashFace / 2, 0, sashDepth / 2 + 0.06);
-          innerSashGroup.add(handle);
+          // French door horizontal mid-rail at handle height
+          if (p.midRailRatio !== undefined) {
+            const midRail = new THREE.Mesh(new THREE.BoxGeometry(pW - sashFace, 0.5, sashDepth), sashMat);
+            midRail.position.set(0, pH / 2 - pH * p.midRailRatio, 0);
+            innerSashGroup.add(midRail);
+          }
+
+          // Handle on opposite side of hinge (slave door leaves get shoot bolts instead)
+          if (p.doorLeaf !== 'slave') {
+            const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.75, 16), handleMat);
+            handle.position.set(isHingedLeft ? pW / 2 - sashFace / 2 : -pW / 2 + sashFace / 2, 0, sashDepth / 2 + 0.06);
+            innerSashGroup.add(handle);
+          } else {
+            const boltTop = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 12), handleMat);
+            boltTop.position.set(isHingedLeft ? pW / 2 - sashFace / 2 : -pW / 2 + sashFace / 2, pH / 2 - sashFace, sashDepth / 2 + 0.05);
+            const boltBot = boltTop.clone();
+            boltBot.position.y = -pH / 2 + sashFace;
+            innerSashGroup.add(boltTop, boltBot);
+          }
 
           casementGroup.add(innerSashGroup);
           panelGroup.add(casementGroup);
@@ -629,9 +739,16 @@ export const Precision3DView: React.FC<Precision3DViewProps> = ({ design, onClos
           const gH = pH - sashFace * 2;
           const glass = new THREE.Mesh(new THREE.BoxGeometry(gW, gH, 0.08), glassMat);
           sashGroup.add(glass);
+          addGeorgianBars(sashGroup, gW, gH);
 
+          const isVertical = p.openingDirection === 'sliding_up' || p.openingDirection === 'sliding_down';
           const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.75, 16), handleMat);
-          handle.position.set(isFrontTrack ? pW / 2 - sashFace / 2 : -pW / 2 + sashFace / 2, 0, sashDepth / 2 + 0.06);
+          if (isVertical) {
+            handle.rotation.z = Math.PI / 2;
+            handle.position.set(0, p.openingDirection === 'sliding_up' ? -pH / 2 + sashFace / 2 : pH / 2 - sashFace / 2, sashDepth / 2 + 0.06);
+          } else {
+            handle.position.set(isFrontTrack ? pW / 2 - sashFace / 2 : -pW / 2 + sashFace / 2, 0, sashDepth / 2 + 0.06);
+          }
           sashGroup.add(handle);
 
           panelGroup.add(sashGroup);
@@ -639,15 +756,19 @@ export const Precision3DView: React.FC<Precision3DViewProps> = ({ design, onClos
           animatedSashesRef.current.push({
             group: sashGroup,
             type: 'sliding',
+            axis: isVertical ? 'y' : 'x',
             initialX: 0,
+            initialY: 0,
             initialRotY: 0,
-            maxTravel: pW * 0.75,
-            direction: p.openingDirection === 'sliding_left' ? -1 : 1,
+            maxTravel: (isVertical ? pH : pW) * 0.6,
+            direction:
+              p.openingDirection === 'sliding_left' || p.openingDirection === 'sliding_down' ? -1 : 1,
           });
         } else {
           // Direct Glaze / Fixed Panel
           const glass = new THREE.Mesh(new THREE.BoxGeometry(pW, pH, 0.08), glassMat);
           panelGroup.add(glass);
+          addGeorgianBars(panelGroup, pW, pH);
         }
 
         windowGroup.add(panelGroup);

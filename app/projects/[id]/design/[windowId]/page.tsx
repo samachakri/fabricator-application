@@ -65,6 +65,9 @@ export default function WindowDesignerPage() {
   // Configuration panel state (always visible like WindoorCraft)
   const [showConfigPanel, setShowConfigPanel] = useState<boolean>(true);
 
+  // 'Dim' toggle: sub-dimension line overlays on the CAD canvas
+  const [showDims, setShowDims] = useState<boolean>(true);
+
   // Initialize or update parametric design when project or window changes
   useEffect(() => {
     if (project && !rawWindow) {
@@ -453,6 +456,7 @@ export default function WindowDesignerPage() {
             onUpdateDesign={(updated) => handleUpdateDesign(updated)}
             isConfigPanelOpen={showConfigPanel}
             onToggleConfigPanel={() => setShowConfigPanel(!showConfigPanel)}
+            showDims={showDims}
           />
         </div>
 
@@ -467,6 +471,8 @@ export default function WindowDesignerPage() {
               onSaveDesign={handleSaveDesign}
               onContinueToQuotation={handleContinueToQuotation}
               isSaving={isSaving}
+              showDims={showDims}
+              onToggleDims={setShowDims}
             />
           </div>
         )}

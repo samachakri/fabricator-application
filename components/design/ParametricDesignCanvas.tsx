@@ -10,6 +10,15 @@ import {
   OpeningDirectionType,
 } from '@/lib/design/types';
 import { AddComponentAction } from './AddComponentMenu';
+import {
+  applyTemplate,
+  splitPanelVertically,
+  splitPanelHorizontally,
+  deletePanel,
+  resizeColumn,
+  resizeRow,
+} from '@/lib/design/templates';
+import { validateDesign } from '@/lib/design/calculations';
 import DraggableShapePalette, { PaletteItem } from './DraggableShapePalette';
 import { Precision3DView } from './Precision3DView';
 import { DesignCatalogModal, CatalogTemplate } from './DesignCatalogModal';
@@ -46,6 +55,7 @@ interface ParametricDesignCanvasProps {
   onUpdateDesign?: (design: ParametricWindowDesign) => void;
   isConfigPanelOpen?: boolean;
   onToggleConfigPanel?: () => void;
+  showDims?: boolean;
 }
 
 export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
@@ -57,6 +67,7 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
   onUpdateDesign,
   isConfigPanelOpen = false,
   onToggleConfigPanel,
+  showDims = true,
 }) => {
   const [zoomLevel, setZoomLevel] = useState(100);
   const [activeTool, setActiveTool] = useState<string>('select');
@@ -87,7 +98,10 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
   const [tempRowHeight, setTempRowHeight] = useState<string>('');
 
   // Overall Dimensions
-  const panels = design.panels || [];
+  const allPanels = design.panels || [];
+  const panels = allPanels.filter((p) => !p.isMeshShutter);
+  const meshShutters = allPanels.filter((p) => p.isMeshShutter);
+  const validationIssues = validateDesign(design);
   const isStandaloneArch = Boolean(design.hasArch && (panels.length === 0 || (design.height || 0) === 0));
   const width = Math.max(400, design.width || 1800);
   const archHeight = design.hasArch ? (design.archHeight || 600) : 0;
@@ -200,7 +214,7 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
     }
   }
 
-  // Submit Column Width Edit
+  // Submit Column Width Edit (shared proportional resize keeps ratios summing to 1)
   const submitColumnWidth = () => {
     if (!editingColRange || !onUpdateDesign) {
       setEditingColRange(null);
@@ -211,55 +225,12 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
       setEditingColRange(null);
       return;
     }
-
-    const currentSpan = editingColRange.end - editingColRange.start;
-    const targetSpan = targetMm / innerW;
-    if (targetSpan >= 0.95 || targetSpan <= 0.05) {
-      setEditingColRange(null);
-      return;
-    }
-
-    const diff = targetSpan - currentSpan;
-    const otherSpan = 1 - currentSpan;
-    if (otherSpan <= 0.05) {
-      setEditingColRange(null);
-      return;
-    }
-
-    // Scale other intervals proportionately
-    const scale = (otherSpan - diff) / otherSpan;
-    const updated = panels.map((p) => {
-      const pX0 = p.xRatio || 0;
-      const pW = p.widthRatio || 1;
-      const pX1 = pX0 + pW;
-
-      // If panel is inside the edited column interval
-      if (Math.abs(pX0 - editingColRange.start) < 0.02 && Math.abs(pX1 - editingColRange.end) < 0.02) {
-        return {
-          ...p,
-          widthRatio: targetSpan,
-        };
-      }
-      return p;
-    });
-
-    // Recompute X positions cleanly
-    let curX = 0;
-    const recomputed = updated.map((p) => {
-      const w = p.widthRatio;
-      const res = { ...p, xRatio: curX };
-      curX += w;
-      return res;
-    });
-
-    onUpdateDesign({
-      ...design,
-      panels: recomputed,
-    });
+    const next = resizeColumn(design, editingColRange.start, editingColRange.end, targetMm, innerW);
+    if (next !== design) onUpdateDesign(next);
     setEditingColRange(null);
   };
 
-  // Submit Row Height Edit
+  // Submit Row Height Edit (supports any number of rows)
   const submitRowHeight = () => {
     if (!editingRowRange || !onUpdateDesign) {
       setEditingRowRange(null);
@@ -270,54 +241,8 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
       setEditingRowRange(null);
       return;
     }
-
-    const currentSpan = editingRowRange.end - editingRowRange.start;
-    const targetSpan = targetMm / innerH;
-    if (targetSpan >= 0.95 || targetSpan <= 0.05) {
-      setEditingRowRange(null);
-      return;
-    }
-
-    const diff = targetSpan - currentSpan;
-    const otherSpan = 1 - currentSpan;
-    if (otherSpan <= 0.05) {
-      setEditingRowRange(null);
-      return;
-    }
-
-    const scale = (otherSpan - diff) / otherSpan;
-    const updated = panels.map((p) => {
-      const pY0 = p.yRatio || 0;
-      const pH = p.heightRatio || 1;
-      const pY1 = pY0 + pH;
-
-      if (Math.abs(pY0 - editingRowRange.start) < 0.02 && Math.abs(pY1 - editingRowRange.end) < 0.02) {
-        return {
-          ...p,
-          heightRatio: targetSpan,
-        };
-      } else {
-        return {
-          ...p,
-          heightRatio: pH * scale,
-        };
-      }
-    });
-
-    // Recompute Y positions
-    const recomputed = updated.map((p) => {
-      const isTop = (p.yRatio || 0) < 0.2;
-      return {
-        ...p,
-        yRatio: isTop ? 0 : targetSpan,
-      };
-    });
-
-    onUpdateDesign({
-      ...design,
-      panels: recomputed,
-      transoms: [{ id: 'transom-01', positionRatio: targetSpan, height: 60 }],
-    });
+    const next = resizeRow(design, editingRowRange.start, editingRowRange.end, targetMm, innerH);
+    if (next !== design) onUpdateDesign(next);
     setEditingRowRange(null);
   };
 
@@ -325,127 +250,34 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
   // BACKEND LOGIC: SPLITTING CELLS & ADDING ELEMENTS
   // =========================================================================
 
-  // Split a specific cell vertically into two cells
+  // Split a specific cell vertically into two cells (shared, divider-synced)
   const splitCellVertically = (cellId: string) => {
     if (!onUpdateDesign) return;
-    const idx = panels.findIndex((p) => p.id === cellId);
-    if (idx === -1) return;
-
-    const target = panels[idx];
-    const halfW = (target.widthRatio || 1) / 2;
-
-    const cellA: DesignPanel = {
-      ...target,
-      id: `cell-${Date.now()}-A`,
-      name: `${target.name || 'A'}-1`,
-      widthRatio: halfW,
-    };
-    const cellB: DesignPanel = {
-      ...target,
-      id: `cell-${Date.now()}-B`,
-      name: `${target.name || 'A'}-2`,
-      xRatio: (target.xRatio || 0) + halfW,
-      widthRatio: halfW,
-      openingDirection: target.openingDirection === 'sliding_right' ? 'sliding_left' : 'sliding_right',
-      sashId: `sash-${Date.now()}-B`,
-      glassId: `glass-${Date.now()}-B`,
-    };
-
-    const nextPanels = [...panels];
-    nextPanels.splice(idx, 1, cellA, cellB);
-
-    // Re-index names cleanly
-    const renumbered = nextPanels.map((p, i) => ({
-      ...p,
-      name: `A${i + 1}`,
-    }));
-
-    onUpdateDesign({
-      ...design,
-      panels: renumbered,
-    });
-    onSelectComponent(cellA.id, 'panel');
+    const next = splitPanelVertically(design, cellId);
+    if (next !== design) {
+      onUpdateDesign(next);
+      onSelectComponent(null);
+    }
   };
 
   // Split a specific cell horizontally into two cells (Top & Bottom Transom)
   const splitCellHorizontally = (cellId: string) => {
     if (!onUpdateDesign) return;
-    const idx = panels.findIndex((p) => p.id === cellId);
-    if (idx === -1) return;
-
-    const target = panels[idx];
-    const topH = 0.35 * (target.heightRatio || 1);
-    const botH = 0.65 * (target.heightRatio || 1);
-
-    const cellTop: DesignPanel = {
-      ...target,
-      id: `cell-${Date.now()}-top`,
-      name: `T${idx + 1}`,
-      panelType: 'casement' as const,
-      openingDirection: 'top_hung' as const,
-      yRatio: target.yRatio || 0,
-      heightRatio: topH,
-      sashId: `sash-${Date.now()}-top`,
-      glassId: `glass-${Date.now()}-top`,
-    };
-    const cellBot: DesignPanel = {
-      ...target,
-      id: `cell-${Date.now()}-bot`,
-      name: `B${idx + 1}`,
-      yRatio: (target.yRatio || 0) + topH,
-      heightRatio: botH,
-      sashId: `sash-${Date.now()}-bot`,
-      glassId: `glass-${Date.now()}-bot`,
-    };
-
-    const nextPanels = [...panels];
-    nextPanels.splice(idx, 1, cellTop, cellBot);
-
-    onUpdateDesign({
-      ...design,
-      panels: nextPanels,
-      transoms: [{ id: 'transom-01', positionRatio: 0.35, height: 60 }],
-    });
-    onSelectComponent(cellBot.id, 'panel');
+    const next = splitPanelHorizontally(design, cellId);
+    if (next !== design) {
+      onUpdateDesign(next);
+      onSelectComponent(null);
+    }
   };
 
-  // Delete / Merge a cell with its adjacent neighbor
+  // Delete / Merge a cell with its adjacent neighbor (shared, divider-synced)
   const deleteCell = (cellId: string) => {
-    if (!onUpdateDesign || panels.length <= 1) return;
-    const idx = panels.findIndex((p) => p.id === cellId);
-    if (idx === -1) return;
-
-    const target = panels[idx];
-    const filtered = panels.filter((p) => p.id !== cellId);
-
-    // If deleting from same row, distribute width
-    const sameRow = filtered.filter((p) => Math.abs((p.yRatio || 0) - (target.yRatio || 0)) < 0.05);
-    if (sameRow.length > 0) {
-      const neighbor = sameRow[0];
-      const updated = filtered.map((p) => {
-        if (p.id === neighbor.id) {
-          return {
-            ...p,
-            widthRatio: (p.widthRatio || 0) + (target.widthRatio || 0),
-            xRatio: Math.min(p.xRatio || 0, target.xRatio || 0),
-          };
-        }
-        return p;
-      });
-      onUpdateDesign({ ...design, panels: updated });
-    } else {
-      // Scale remaining panels
-      const factor = 1 / (1 - (target.widthRatio || 0.5));
-      let curX = 0;
-      const updated = filtered.map((p) => {
-        const nw = (p.widthRatio || 0.5) * factor;
-        const res = { ...p, xRatio: curX, widthRatio: nw };
-        curX += nw;
-        return res;
-      });
-      onUpdateDesign({ ...design, panels: updated });
+    if (!onUpdateDesign) return;
+    const next = deletePanel(design, cellId);
+    if (next !== design) {
+      onUpdateDesign(next);
+      onSelectComponent(null);
     }
-    onSelectComponent(null);
   };
 
   // Set opening operation for a cell
@@ -512,237 +344,29 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
   // UNIVERSAL ELEMENT APPLICATION (DRAG & DROP OR PALETTE CLICK)
   // =========================================================================
   const applyElementToCanvas = (itemId: string, targetCellId?: string) => {
-    if (!onUpdateDesign) return;
+    if (!onUpdateDesign || !itemId) return;
 
     if (!isConfigPanelOpen && onToggleConfigPanel) {
       onToggleConfigPanel();
     }
 
-    const updated = { ...design };
-
-    // 1. Arch Head Elements (Supports Standalone Arch, Replacement, or Combination)
-    if (itemId === 'shape_arch_round' || itemId === 'shape_arch_gothic' || itemId === 'shape_circle') {
-      const hasPanels = updated.panels && updated.panels.length > 0;
-      const newArchType = itemId === 'shape_arch_gothic' ? 'gothic' : 'round';
-      updated.hasArch = true;
-      updated.archType = newArchType;
-      updated.archHeight = updated.archHeight || 600;
-      if (!hasPanels) {
-        // Standalone Arch Window
-        updated.height = 0;
-        updated.panels = [];
-        updated.windowType = 'Arch Window';
-      } else {
-        // Arch + Window Combination
-        updated.height = updated.height || 1200;
-        updated.windowType = 'Combination Window';
-      }
-      onUpdateDesign(updated);
-      onSelectComponent('arch-head', 'arch');
-      return;
-    }
-
-    // 2. Base Frame Shapes (Replaces / Initializes Layout, or attaches below standalone arch)
-    if (itemId === 'shape_rect_1') {
-      if (updated.hasArch && (!updated.height || updated.height === 0)) {
-        updated.height = 1200;
-        updated.windowType = 'Combination Window';
-      }
-      updated.panels = [
-        {
-          id: 'panel-01',
-          name: 'A1',
-          panelType: 'fixed',
-          openingDirection: 'fixed',
-          xRatio: 0,
-          widthRatio: 1,
-          yRatio: 0,
-          heightRatio: 1,
-          glassId: 'glass-01',
-        },
-      ];
-      updated.mullions = [];
-      updated.transoms = [];
-      onUpdateDesign(updated);
-      return;
-    }
-
-    if (itemId === 'shape_rect_2') {
-      if (updated.hasArch && (!updated.height || updated.height === 0)) {
-        updated.height = 1200;
-        updated.windowType = 'Combination Window';
-      }
-      updated.panels = [
-        {
-          id: 'panel-01',
-          name: 'A1',
-          panelType: 'sliding',
-          openingDirection: 'sliding_right',
-          xRatio: 0,
-          widthRatio: 0.5,
-          yRatio: 0,
-          heightRatio: 1,
-          sashId: 'sash-01',
-          glassId: 'glass-01',
-        },
-        {
-          id: 'panel-02',
-          name: 'A2',
-          panelType: 'sliding',
-          openingDirection: 'sliding_left',
-          xRatio: 0.5,
-          widthRatio: 0.5,
-          yRatio: 0,
-          heightRatio: 1,
-          sashId: 'sash-02',
-          glassId: 'glass-02',
-        },
-      ];
-      updated.mullions = [{ id: 'mullion-01', positionRatio: 0.5, width: 60 }];
-      updated.transoms = [];
-      onUpdateDesign(updated);
-      return;
-    }
-
-    if (itemId === 'shape_rect_3') {
-      if (updated.hasArch && (!updated.height || updated.height === 0)) {
-        updated.height = 1200;
-        updated.windowType = 'Combination Window';
-      }
-      const pCount = 3;
-      updated.panels = Array.from({ length: pCount }, (_, i) => ({
-        id: `panel-0${i + 1}`,
-        name: `A${i + 1}`,
-        panelType: 'sliding' as const,
-        openingDirection: i === 0 ? ('sliding_right' as const) : ('sliding_left' as const),
-        xRatio: i / pCount,
-        widthRatio: 1 / pCount,
-        yRatio: 0,
-        heightRatio: 1,
-        sashId: `sash-0${i + 1}`,
-        glassId: `glass-0${i + 1}`,
-      }));
-      updated.mullions = [
-        { id: 'mullion-01', positionRatio: 1 / 3, width: 60 },
-        { id: 'mullion-02', positionRatio: 2 / 3, width: 60 },
-      ];
-      onUpdateDesign(updated);
-      return;
-    }
-
-    if (itemId === 'shape_rect_4') {
-      if (updated.hasArch && (!updated.height || updated.height === 0)) {
-        updated.height = 1200;
-        updated.windowType = 'Combination Window';
-      }
-      const pCount = 4;
-      updated.panels = Array.from({ length: pCount }, (_, i) => ({
-        id: `panel-0${i + 1}`,
-        name: `A${i + 1}`,
-        panelType: 'sliding' as const,
-        openingDirection: i < 2 ? ('sliding_right' as const) : ('sliding_left' as const),
-        xRatio: i / pCount,
-        widthRatio: 1 / pCount,
-        yRatio: 0,
-        heightRatio: 1,
-        sashId: `sash-0${i + 1}`,
-        glassId: `glass-0${i + 1}`,
-      }));
-      onUpdateDesign(updated);
-      return;
-    }
-
-    // 3. Vertical Mullion: Split target cell or widest cell
-    if (itemId === 'mullion_vertical') {
-      const targetId = targetCellId || selectedComponentId;
-      if (targetId) {
-        splitCellVertically(targetId);
-      } else if (panels.length > 0) {
-        const widest = [...panels].sort((a, b) => (b.widthRatio || 0) - (a.widthRatio || 0))[0];
-        splitCellVertically(widest.id);
-      } else {
-        applyElementToCanvas('shape_rect_2');
+    const result = applyTemplate(design, itemId, targetCellId || selectedComponentId);
+    if (result) {
+      onUpdateDesign(result.design);
+      if (result.selectId !== undefined) {
+        if (result.selectId === 'arch-head') {
+          onSelectComponent('arch-head', 'arch');
+        } else if (result.selectId) {
+          onSelectComponent(result.selectId, 'panel');
+        }
       }
       return;
     }
 
-    // 4. Horizontal Transom: Split target cell or add global transom
-    if (itemId === 'transom_horizontal') {
-      const targetId = targetCellId || selectedComponentId;
-      if (targetId) {
-        splitCellHorizontally(targetId);
-      } else {
-        // Global transom across all panels
-        const topH = 0.35;
-        const botH = 0.65;
-        const topCells = panels.map((p, i) => ({
-          ...p,
-          id: `cell-top-${i + 1}`,
-          name: `T${i + 1}`,
-          panelType: 'casement' as const,
-          openingDirection: 'top_hung' as const,
-          yRatio: 0,
-          heightRatio: topH,
-        }));
-        const botCells = panels.map((p, i) => ({
-          ...p,
-          id: `cell-bot-${i + 1}`,
-          name: `B${i + 1}`,
-          yRatio: topH,
-          heightRatio: botH,
-        }));
-        onUpdateDesign({
-          ...design,
-          panels: [...topCells, ...botCells],
-          transoms: [{ id: 'transom-01', positionRatio: topH, height: 60 }],
-        });
-      }
-      return;
-    }
-
-    // 5. Operational Sashes & Mesh (Applied to target or selected cell)
-    const activeTargetId = targetCellId || selectedComponentId || panels[0]?.id;
-
-    if (itemId === 'sash_sliding_left') {
-      if (activeTargetId) setCellOperation(activeTargetId, 'sliding', 'sliding_left');
-      return;
-    }
-    if (itemId === 'sash_sliding_right') {
-      if (activeTargetId) setCellOperation(activeTargetId, 'sliding', 'sliding_right');
-      return;
-    }
-    if (itemId === 'sash_casement_left') {
-      if (activeTargetId) setCellOperation(activeTargetId, 'casement', 'casement_left');
-      return;
-    }
-    if (itemId === 'sash_casement_right') {
-      if (activeTargetId) setCellOperation(activeTargetId, 'casement', 'casement_right');
-      return;
-    }
-    if (itemId === 'sash_top_hung') {
-      if (activeTargetId) setCellOperation(activeTargetId, 'casement', 'top_hung');
-      return;
-    }
-    if (itemId === 'sash_tilt_turn') {
-      if (activeTargetId) setCellOperation(activeTargetId, 'casement', 'tilt_turn');
-      return;
-    }
-    if (itemId === 'sash_fixed') {
-      if (activeTargetId) setCellOperation(activeTargetId, 'fixed', 'fixed');
-      return;
-    }
-    if (itemId === 'sash_louver') {
-      if (activeTargetId) setCellOperation(activeTargetId, 'louver' as any, 'fixed');
-      return;
-    }
-    if (itemId === 'mesh_bug') {
-      if (activeTargetId) toggleCellMesh(activeTargetId);
-      return;
-    }
-
-    // Fallback if empty canvas
-    if (panels.length === 0) {
-      applyElementToCanvas('shape_rect_2');
+    // Fallback: unknown element on an empty canvas initializes a 2-panel sliding
+    if (panels.length === 0 && !design.hasArch) {
+      const fb = applyTemplate(design, 'shape_rect_2');
+      if (fb) onUpdateDesign(fb.design);
     }
   };
 
@@ -762,9 +386,13 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
 
   // Helper to format opening label
   const formatOpeningLabel = (p: DesignPanel) => {
+    if (p.isMeshShutter) return 'Mesh Shutter (Track 3)';
     if (p.panelType === 'fixed') return 'Fixed Glass';
+    if (p.panelType === 'door') return p.doorLeaf === 'master' ? 'Door Master Leaf' : 'Door Slave Leaf';
     if (p.openingDirection === 'sliding_left') return 'Sliding (◄)';
     if (p.openingDirection === 'sliding_right') return 'Sliding (►)';
+    if (p.openingDirection === 'sliding_up') return 'Vertical Sliding (▲)';
+    if (p.openingDirection === 'sliding_down') return 'Vertical Sliding (▼)';
     if (p.openingDirection === 'casement_left') return 'Casement (◄ Hinged)';
     if (p.openingDirection === 'casement_right') return 'Casement (► Hinged)';
     if (p.openingDirection === 'top_hung') return 'Top Hung (Awning)';
@@ -772,7 +400,12 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
     return p.panelType;
   };
 
-  const areaSqM = parseFloat(((width * totalWindowHeight) / 1000000).toFixed(2));
+  const isFrostedPane = (glassId: string) => {
+    const cfg = design.glassConfigs?.[glassId] || design.defaultGlass;
+    return cfg?.color === 'Frosted';
+  };
+
+  const areaSqM = hasElements ? parseFloat(((width * totalWindowHeight) / 1000000).toFixed(2)) : 0;
   const seriesDisplayName = design.seriesName || 'S_CRAFT_PREMIUM_SLIDING_SERIES';
 
   return (
@@ -986,6 +619,20 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
                 {/* Bug mesh pattern */}
                 <pattern id="meshGridPattern" width="6" height="6" patternUnits="userSpaceOnUse">
                   <path d="M 6 0 L 0 0 0 6" fill="none" stroke="#0f172a" strokeWidth="0.6" opacity="0.3" />
+                </pattern>
+
+                {/* Mesh shutter cross-hatch (diagonal weave) */}
+                <pattern id="meshShutterPattern" width="8" height="8" patternUnits="userSpaceOnUse">
+                  <path d="M0 8L8 0M-2 2L2 -2M6 10L10 6" stroke="#475569" strokeWidth="0.7" opacity="0.55" />
+                  <path d="M0 0L8 8M-2 6L2 10M6 -2L10 2" stroke="#475569" strokeWidth="0.7" opacity="0.55" />
+                </pattern>
+
+                {/* Frosted glass stipple */}
+                <pattern id="frostedPattern" width="10" height="10" patternUnits="userSpaceOnUse">
+                  <rect width="10" height="10" fill="#ffffff" opacity="0.55" />
+                  <circle cx="2.5" cy="3" r="0.8" fill="#94a3b8" opacity="0.5" />
+                  <circle cx="7" cy="7.5" r="0.8" fill="#94a3b8" opacity="0.5" />
+                  <circle cx="8" cy="2" r="0.6" fill="#cbd5e1" opacity="0.6" />
                 </pattern>
               </defs>
 
@@ -1532,6 +1179,92 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
                       />
                     )}
 
+                    {/* Frosted Glass Stipple Overlay */}
+                    {isFrostedPane(panel.glassId) && (
+                      <rect
+                        x={pX + 8}
+                        y={pY + 8}
+                        width={Math.max(10, pW - 16)}
+                        height={Math.max(10, pH - 16)}
+                        fill="url(#frostedPattern)"
+                        className="pointer-events-none"
+                      />
+                    )}
+
+                    {/* Georgian Bar Grid (internal DGU colonial bars) */}
+                    {panel.georgianGrid?.enabled && (() => {
+                      const g = panel.georgianGrid!;
+                      const gx = pX + 10;
+                      const gy = pY + 10;
+                      const gw = Math.max(10, pW - 20);
+                      const gh = Math.max(10, pH - 20);
+                      const barW = Math.max(1.5, (g.profileWidthMm / 18) * 2.2);
+                      const lines: React.ReactNode[] = [];
+                      for (let r = 1; r <= g.rows; r++) {
+                        const yy = gy + (gh * r) / (g.rows + 1);
+                        lines.push(
+                          <line key={`gh-${r}`} x1={gx} y1={yy} x2={gx + gw} y2={yy}
+                            stroke={g.color === 'Brass' ? '#b4883b' : '#f1f5f9'}
+                            strokeWidth={barW} />
+                        );
+                      }
+                      for (let c = 1; c <= g.cols; c++) {
+                        const xx = gx + (gw * c) / (g.cols + 1);
+                        lines.push(
+                          <line key={`gv-${c}`} x1={xx} y1={gy} x2={xx} y2={gy + gh}
+                            stroke={g.color === 'Brass' ? '#b4883b' : '#f1f5f9'}
+                            strokeWidth={barW} />
+                        );
+                      }
+                      return <g className="pointer-events-none">{lines}</g>;
+                    })()}
+
+                    {/* CNC Glass Cutouts with center crosshairs (viewBox is 1:1 mm) */}
+                    {(panel.cutouts || []).map((cut) => {
+                      const glassX = pX + (panel.panelType === 'fixed' ? 10 : 45);
+                      const glassBottom = pY + pH - (panel.panelType === 'fixed' ? 10 : 45);
+                      const cx = glassX + cut.xMm;
+                      const cy = glassBottom - cut.yMm;
+                      if (cut.shape === 'circle') {
+                        const r = (cut.diameterMm || 150) / 2;
+                        return (
+                          <g key={cut.id} className="pointer-events-none">
+                            <circle cx={cx} cy={cy} r={r} fill="#ffffff" fillOpacity="0.85" stroke="#0f172a" strokeWidth="1.6" />
+                            <line x1={cx - r - 5} y1={cy} x2={cx + r + 5} y2={cy} stroke="#0f172a" strokeWidth="0.7" strokeDasharray="3 2" />
+                            <line x1={cx} y1={cy - r - 5} x2={cx} y2={cy + r + 5} stroke="#0f172a" strokeWidth="0.7" strokeDasharray="3 2" />
+                            <text x={cx} y={cy - r - 9} textAnchor="middle" fontSize="10" fontWeight="bold" fill="#0f172a" fontFamily="monospace">
+                              Ø{cut.diameterMm}
+                            </text>
+                          </g>
+                        );
+                      }
+                      const rw = cut.widthMm || 200;
+                      const rh = cut.heightMm || 150;
+                      return (
+                        <g key={cut.id} className="pointer-events-none">
+                          <rect x={cx - rw / 2} y={cy - rh / 2} width={rw} height={rh} fill="#ffffff" fillOpacity="0.85" stroke="#0f172a" strokeWidth="1.6" strokeDasharray="5 3" />
+                          <text x={cx} y={cy - rh / 2 - 7} textAnchor="middle" fontSize="10" fontWeight="bold" fill="#0f172a" fontFamily="monospace">
+                            {cut.widthMm}×{cut.heightMm}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {/* Door Mid-Rail (French doors) */}
+                    {panel.midRailRatio !== undefined && (
+                      <g className="pointer-events-none">
+                        <rect
+                          x={pX + 4}
+                          y={pY + pH * panel.midRailRatio - 5}
+                          width={Math.max(10, pW - 8)}
+                          height={10}
+                          fill="#e2e8f0"
+                          stroke="#64748b"
+                          strokeWidth="1"
+                        />
+                      </g>
+                    )}
+
                     {/* Subtle Architectural Glass Reflection */}
                     <line
                       x1={pX + 12}
@@ -1560,6 +1293,24 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
                         <rect width="36" height="18" rx="9" fill="#0f172a" stroke="#38bdf8" strokeWidth="1" />
                         <line x1="12" y1="9" x2="26" y2="9" stroke="#38bdf8" strokeWidth="2" />
                         <polygon points="24,5 30,9 24,13" fill="#38bdf8" />
+                      </g>
+                    )}
+
+                    {/* Vertical Sliding Up (▲) */}
+                    {panel.openingDirection === 'sliding_up' && (
+                      <g transform={`translate(${pX + pW / 2 - 9}, ${pY + pH / 2 - 28})`}>
+                        <rect width="18" height="36" rx="9" fill="#0f172a" stroke="#38bdf8" strokeWidth="1" />
+                        <line x1="9" y1="24" x2="9" y2="10" stroke="#38bdf8" strokeWidth="2" />
+                        <polygon points="5,12 9,6 13,12" fill="#38bdf8" />
+                      </g>
+                    )}
+
+                    {/* Vertical Sliding Down (▼) */}
+                    {panel.openingDirection === 'sliding_down' && (
+                      <g transform={`translate(${pX + pW / 2 - 9}, ${pY + pH / 2 - 8})`}>
+                        <rect width="18" height="36" rx="9" fill="#0f172a" stroke="#38bdf8" strokeWidth="1" />
+                        <line x1="9" y1="12" x2="9" y2="26" stroke="#38bdf8" strokeWidth="2" />
+                        <polygon points="5,24 9,30 13,24" fill="#38bdf8" />
                       </g>
                     )}
 
@@ -1718,6 +1469,59 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
               })}
 
               {/* ============================================================= */}
+              {/* 3b. INDEPENDENT MESH SHUTTERS ON OUTER TRACK (3-Track System) */}
+              {/* ============================================================= */}
+              {meshShutters.map((shutter) => {
+                const sX = innerX + innerW * (shutter.xRatio || 0);
+                const sY = innerY + innerH * (shutter.yRatio || 0);
+                const sW = innerW * (shutter.widthRatio || 1);
+                const sH = innerH * (shutter.heightRatio || 1);
+                const isSel = selectedComponentId === shutter.id;
+                return (
+                  <g
+                    key={shutter.id}
+                    className="cursor-pointer"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectComponent(shutter.id, 'mesh');
+                    }}
+                  >
+                    {/* Shutter sash frame, slightly offset to suggest the outer track */}
+                    <rect
+                      x={sX + 6}
+                      y={sY + 6}
+                      width={Math.max(10, sW - 12)}
+                      height={Math.max(10, sH - 12)}
+                      fill="url(#meshShutterPattern)"
+                      fillOpacity="0.9"
+                      stroke={isSel ? '#38bdf8' : '#475569'}
+                      strokeWidth={isSel ? '3' : '2'}
+                      strokeDasharray={isSel ? undefined : '8 4'}
+                    />
+                    {/* Reinforcing stiffener transom on mesh */}
+                    {shutter.meshTransomRatio !== undefined && (
+                      <rect
+                        x={sX + 6}
+                        y={sY + sH * shutter.meshTransomRatio - 4}
+                        width={Math.max(10, sW - 12)}
+                        height={8}
+                        fill="#cbd5e1"
+                        stroke="#475569"
+                        strokeWidth="1"
+                      />
+                    )}
+                    {/* Badge */}
+                    <g transform={`translate(${sX + sW / 2}, ${sY + 28})`}>
+                      <rect x="-62" y="-11" width="124" height="22" rx="11" fill="#0f172a" stroke="#94a3b8" strokeWidth="1" />
+                      <text x="0" y="4" fill="#e2e8f0" fontSize="10" fontWeight="bold" textAnchor="middle">
+                        {shutter.name || 'M1'} · Mesh · Track {shutter.trackIndex || 3}
+                      </text>
+                    </g>
+                  </g>
+                );
+              })}
+
+              {/* ============================================================= */}
               {/* 4. INTERNAL DIVISION MULLIONS & TRANSOMS BEAMS                */}
               {/* ============================================================= */}
               {/* Vertical Mullion Beams between distinct columns (Interactive & Selectable) */}
@@ -1725,6 +1529,39 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
                 const mX = innerX + innerW * xVal;
                 const mullionId = design.mullions?.[i]?.id || `mullion-0${i + 1}`;
                 const isMullionSelected = selectedComponentId === mullionId;
+                // Boundary between two bypass sliding sashes = interlock meeting stile
+                const leftPanel = panels.find(
+                  (p) => Math.abs(((p.xRatio || 0) + (p.widthRatio || 1)) - xVal) < 0.02 && p.panelType === 'sliding'
+                );
+                const rightPanel = panels.find(
+                  (p) => Math.abs((p.xRatio || 0) - xVal) < 0.02 && p.panelType === 'sliding'
+                );
+                const isInterlock = Boolean(leftPanel && rightPanel);
+                const isCornerJoint = Boolean(
+                  design.cornerJoint?.enabled && Math.abs(xVal - 0.5) < 0.05
+                );
+                if (isCornerJoint) {
+                  return (
+                    <g key={i} className="cursor-pointer">
+                      {/* Butt-glazed structural silicone joint: no mullion post */}
+                      <line
+                        x1={mX}
+                        y1={innerY}
+                        x2={mX}
+                        y2={innerY + innerH}
+                        stroke="#0f172a"
+                        strokeWidth="2"
+                        strokeDasharray="10 5"
+                      />
+                      <g transform={`translate(${mX}, ${innerY + 36})`}>
+                        <rect x="-78" y="-11" width="156" height="22" rx="11" fill="#0f172a" stroke="#fbbf24" strokeWidth="1.2" />
+                        <text x="0" y="4" fill="#fde68a" fontSize="10" fontWeight="bold" textAnchor="middle">
+                          90° {design.cornerJoint?.jointType === 'corner_post' ? 'Corner Post' : 'Glass-to-Glass Joint'}
+                        </text>
+                      </g>
+                    </g>
+                  );
+                }
                 return (
                   <g
                     key={i}
@@ -1743,19 +1580,56 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
                       stroke="transparent"
                       strokeWidth="16"
                     />
-                    {/* Visible Mullion Extrusion Beam */}
-                    <line
-                      x1={mX}
-                      y1={innerY}
-                      x2={mX}
-                      y2={innerY + innerH}
-                      stroke={isMullionSelected ? '#818cf8' : '#cbd5e1'}
-                      strokeWidth={isMullionSelected ? '6' : '4'}
-                      className="group-hover:stroke-indigo-400 transition-colors"
-                    />
+                    {/* Visible Mullion / Interlock Extrusion Beam */}
+                    {isInterlock ? (
+                      <>
+                        <line
+                          x1={mX - 3}
+                          y1={innerY}
+                          x2={mX - 3}
+                          y2={innerY + innerH}
+                          stroke={isMullionSelected ? '#818cf8' : '#94a3b8'}
+                          strokeWidth="3"
+                          className="group-hover:stroke-indigo-400 transition-colors"
+                        />
+                        <line
+                          x1={mX + 3}
+                          y1={innerY}
+                          x2={mX + 3}
+                          y2={innerY + innerH}
+                          stroke={isMullionSelected ? '#818cf8' : '#94a3b8'}
+                          strokeWidth="3"
+                          className="group-hover:stroke-indigo-400 transition-colors"
+                        />
+                      </>
+                    ) : (
+                      <line
+                        x1={mX}
+                        y1={innerY}
+                        x2={mX}
+                        y2={innerY + innerH}
+                        stroke={isMullionSelected ? '#818cf8' : '#cbd5e1'}
+                        strokeWidth={isMullionSelected ? '6' : '4'}
+                        className="group-hover:stroke-indigo-400 transition-colors"
+                      />
+                    )}
                   </g>
                 );
               })}
+
+              {/* Bay Window Facet Angle Callouts */}
+              {design.bayWindow?.enabled &&
+                sortedX.slice(1, -1).map((xVal, i) => {
+                  const mX = innerX + innerW * xVal;
+                  return (
+                    <g key={`bay-${i}`} className="pointer-events-none">
+                      <circle cx={mX} cy={winY - 12} r="11" fill="#0f172a" stroke="#38bdf8" strokeWidth="1" />
+                      <text x={mX} y={winY - 8} fill="#7dd3fc" fontSize="8.5" fontWeight="bold" textAnchor="middle">
+                        {design.bayWindow?.angleDeg}°
+                      </text>
+                    </g>
+                  );
+                })}
 
               {/* Horizontal Transom Beams between distinct rows (Interactive & Selectable) */}
               {sortedY.slice(1, -1).map((yVal, i) => {
@@ -1797,7 +1671,7 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
               {/* ============================================================= */}
 
               {/* A. COLUMN WIDTH DIMENSIONS (TOP TIER)                         */}
-              {columnIntervals.map((col, i) => {
+              {showDims && columnIntervals.map((col, i) => {
                 const bX = innerX + innerW * col.start;
                 const bW = innerW * (col.end - col.start);
                 const dimY = winY - 35;
@@ -1992,7 +1866,7 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
               )}
 
               {/* E. ROW / TRANSOM HEIGHT DIMENSIONS (RIGHT TIER)               */}
-              {rowIntervals.length > 1 &&
+              {showDims && rowIntervals.length > 1 &&
                 rowIntervals.map((row, i) => {
                   const rY = innerY + innerH * row.start;
                   const rH = innerH * (row.end - row.start);
@@ -2133,6 +2007,37 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
                 <Shield className="w-3 h-3" />
                 <span>Mesh</span>
               </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (selectedPanel.georgianGrid?.enabled && onUpdateDesign) {
+                    onUpdateDesign({
+                      ...design,
+                      panels: design.panels.map((p) =>
+                        p.id === selectedPanel.id ? { ...p, georgianGrid: undefined } : p
+                      ),
+                    });
+                  } else {
+                    applyElementToCanvas('grid_georgian_2x3', selectedPanel.id);
+                  }
+                }}
+                className={`px-2.5 py-1 rounded-lg font-semibold text-[11px] transition-all ${
+                  selectedPanel.georgianGrid?.enabled
+                    ? 'bg-amber-600 text-white shadow-xs'
+                    : 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                }`}
+                title="Toggle Georgian bar grid on this pane"
+              >
+                Georgian
+              </button>
+              <button
+                type="button"
+                onClick={() => applyElementToCanvas('glass_hole_circle', selectedPanel.id)}
+                className="px-2.5 py-1 rounded-lg font-semibold text-[11px] transition-all bg-slate-800 hover:bg-slate-700 text-slate-300"
+                title="Add Ø150mm CNC glass hole"
+              >
+                + Hole
+              </button>
             </div>
 
             {/* Split & Structure Actions */}
@@ -2174,6 +2079,29 @@ export const ParametricDesignCanvas: React.FC<ParametricDesignCanvasProps> = ({
                 <X className="w-4 h-4" />
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Fabrication Validation Warnings (PRD §5) */}
+        {validationIssues.length > 0 && viewMode === '2d' && hasElements && (
+          <div className="absolute bottom-4 left-4 z-20 max-w-[320px] space-y-1">
+            {validationIssues.slice(0, 3).map((issue, i) => (
+              <div
+                key={`${issue.code}-${i}`}
+                className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold shadow-md border ${
+                  issue.severity === 'error'
+                    ? 'bg-rose-50 border-rose-300 text-rose-700'
+                    : 'bg-amber-50 border-amber-300 text-amber-700'
+                }`}
+              >
+                ⚠ {issue.message}
+              </div>
+            ))}
+            {validationIssues.length > 3 && (
+              <div className="px-3 py-1 rounded-lg text-[10px] font-semibold bg-slate-100 border border-slate-300 text-slate-500">
+                +{validationIssues.length - 3} more fabrication warnings
+              </div>
+            )}
           </div>
         )}
 
