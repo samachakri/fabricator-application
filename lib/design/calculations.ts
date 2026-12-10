@@ -7,6 +7,7 @@ import {
   GeorgianBarConfig,
   GlassCutout,
 } from './types';
+import { hardwareItemsCost, validateHardware } from './hardware';
 
 // ===========================================================================
 // FABRICATION CONSTANTS (PRD §6)
@@ -611,6 +612,9 @@ export function validateDesign(design: ParametricWindowDesign): DesignValidation
     }
   });
 
+  // Drag-and-drop hardware placement rules (CAD PRD Feature E/F)
+  issues.push(...validateHardware(design));
+
   return issues;
 }
 
@@ -834,10 +838,12 @@ export function calculateWindowPrice(
     design.manualProfileCost !== undefined ? design.manualProfileCost : totalProfileCost;
   const glassCostRounded =
     design.manualGlassCost !== undefined ? design.manualGlassCost : Math.round(totalGlassCost);
+  // Manually placed drag-and-drop hardware adds on top of the automatic sets
+  const placedHardwareCost = hardwareItemsCost(design);
   const hardwareCostRounded =
     design.manualHardwareCost !== undefined
       ? design.manualHardwareCost
-      : Math.round(totalHardwareCost);
+      : Math.round(totalHardwareCost + placedHardwareCost);
   const meshCostRounded =
     design.manualMeshCost !== undefined ? design.manualMeshCost : Math.round(totalMeshCost);
   const labourCostRounded =
@@ -1366,6 +1372,37 @@ export function generateWindoorQuoteData(design: ParametricWindowDesign): {
       count: totalCutouts,
       unit: 'holes',
       amount: totalCutouts * CUTOUT_PROCESSING_FEE,
+    });
+  }
+
+  // Manually placed drag-and-drop hardware components (CAD PRD Feature E/F) —
+  // grouped by type + colour so the BOM stays readable.
+  {
+    const grouped = new Map<string, { name: string; rate: number; count: number }>();
+    (design.hardware || []).forEach((h) => {
+      const panel = design.panels.find((p) => p.id === h.panelId);
+      const key = `${h.type}|${h.color}`;
+      const prev = grouped.get(key);
+      const qty = Math.max(1, h.quantity || 1);
+      if (prev) {
+        prev.count += qty;
+      } else {
+        grouped.set(key, {
+          name: `${h.name} (${h.color})${panel ? ` — ${panel.name || panel.id}` : ''}`,
+          rate: h.rate,
+          count: qty,
+        });
+      }
+    });
+    grouped.forEach((g) => {
+      items.push({
+        name: g.name,
+        category: 'hardware',
+        price: g.rate,
+        count: g.count,
+        unit: 'pcs',
+        amount: g.rate * g.count,
+      });
     });
   }
 

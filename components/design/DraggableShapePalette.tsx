@@ -21,6 +21,9 @@ interface DraggableShapePaletteProps {
   onSelectItem: (item: PaletteItem) => void;
   onOpenQuote?: () => void;
   onOpen3D?: () => void;
+  /** Fires with the item id on drag start and null on drag end, so the canvas
+   *  can light up valid (green) and invalid (red) drop zones live. */
+  onDragItem?: (itemId: string | null) => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -422,6 +425,173 @@ const IconLouver = () => (
   </G>
 );
 
+// ---------------------------------------------------------------------------
+// Hardware glyphs (CAD PRD Feature E)
+// ---------------------------------------------------------------------------
+const IconHwHandle = () => (
+  <G>
+    <rect x="11" y="4" width="6" height="9" rx="2" />
+    <rect x="12.5" y="13" width="3" height="11" rx="1.5" />
+  </G>
+);
+
+const IconHwEspag = () => (
+  <G>
+    <rect x="12" y="3" width="4" height="22" rx="1.5" />
+    <circle cx="14" cy="8" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="14" cy="14" r="1.2" fill="currentColor" stroke="none" />
+    <circle cx="14" cy="20" r="1.2" fill="currentColor" stroke="none" />
+  </G>
+);
+
+const IconHwTiltTurn = () => (
+  <G>
+    <rect x="11" y="10" width="6" height="8" rx="2" />
+    <path d="M14 10V4m0 14v6" />
+    <path d="M14 4l-2 2m2-2l2 2" strokeWidth="1" />
+  </G>
+);
+
+const IconHwHinge = () => (
+  <G>
+    <rect x="8" y="4" width="5" height="20" rx="1" />
+    <rect x="15" y="4" width="5" height="20" rx="1" />
+    <line x1="14" y1="3" x2="14" y2="25" strokeWidth="1.8" />
+  </G>
+);
+
+const IconHwFrictionStay = () => (
+  <G>
+    <line x1="3" y1="8" x2="25" y2="8" strokeWidth="1.8" />
+    <path d="M5 8l10 12h8" />
+    <circle cx="15" cy="20" r="1.3" fill="currentColor" stroke="none" />
+  </G>
+);
+
+const IconHwRestrictor = () => (
+  <G>
+    <path d="M5 20h8l6-12h4" />
+    <circle cx="13" cy="20" r="1.5" />
+  </G>
+);
+
+const IconHwLockPoint = () => (
+  <G>
+    <rect x="9" y="12" width="10" height="9" rx="1.5" />
+    <path d="M11 12V9a3 3 0 0 1 6 0v3" />
+  </G>
+);
+
+const IconHwStriker = () => (
+  <G>
+    <rect x="10" y="5" width="8" height="18" rx="2" />
+    <ellipse cx="14" cy="14" rx="2" ry="3.5" />
+  </G>
+);
+
+const IconHwDoorHandle = () => (
+  <G>
+    <rect x="9" y="6" width="4" height="16" rx="1.5" />
+    <circle cx="11" cy="11" r="1.1" fill="currentColor" stroke="none" />
+    <path d="M11 15h9" strokeWidth="2.2" strokeLinecap="round" />
+  </G>
+);
+
+const IconHwPullHandle = () => (
+  <G>
+    <path d="M12 5h4v18h-4" />
+    <line x1="16" y1="8" x2="16" y2="20" strokeWidth="2.4" />
+  </G>
+);
+
+const IconHwMultipoint = () => (
+  <G>
+    <rect x="12" y="3" width="4" height="22" rx="1" />
+    <rect x="10" y="7" width="8" height="4" rx="1" />
+    <rect x="10" y="17" width="8" height="4" rx="1" />
+  </G>
+);
+
+const IconHwCylinder = () => (
+  <G>
+    <circle cx="14" cy="10" r="4.5" />
+    <path d="M11.5 13.5L10 22h8l-1.5-8.5" />
+    <line x1="14" y1="8" x2="14" y2="12" strokeWidth="1.6" />
+  </G>
+);
+
+const IconHwDoorHinge = () => (
+  <G>
+    <rect x="7" y="4" width="6" height="20" rx="1" />
+    <rect x="15" y="4" width="6" height="20" rx="1" />
+    <circle cx="10" cy="8" r="0.8" fill="currentColor" stroke="none" />
+    <circle cx="18" cy="8" r="0.8" fill="currentColor" stroke="none" />
+    <circle cx="10" cy="20" r="0.8" fill="currentColor" stroke="none" />
+    <circle cx="18" cy="20" r="0.8" fill="currentColor" stroke="none" />
+  </G>
+);
+
+const IconHwCloser = () => (
+  <G>
+    <rect x="4" y="7" width="13" height="6" rx="2" />
+    <path d="M17 10h7l-4 8" />
+  </G>
+);
+
+const IconHwFlushBolt = () => (
+  <G>
+    <rect x="11" y="4" width="6" height="12" rx="1" />
+    <line x1="14" y1="16" x2="14" y2="24" strokeWidth="2" />
+    <line x1="11" y1="24" x2="17" y2="24" strokeWidth="1.6" />
+  </G>
+);
+
+const IconHwStopper = () => (
+  <G>
+    <path d="M9 22a5 5 0 0 1 10 0z" />
+    <line x1="5" y1="24" x2="23" y2="24" strokeWidth="1.6" />
+  </G>
+);
+
+const IconHwVent = () => (
+  <G>
+    <rect x="4" y="10" width="20" height="8" rx="2" />
+    <line x1="7" y1="14" x2="10" y2="14" />
+    <line x1="12" y1="14" x2="16" y2="14" />
+    <line x1="18" y1="14" x2="21" y2="14" />
+  </G>
+);
+
+const IconHwDrain = () => (
+  <G>
+    <rect x="6" y="11" width="16" height="6" rx="3" />
+    <path d="M10 20l-1 3m5-3v3m4-3l1 3" strokeWidth="1" />
+  </G>
+);
+
+const CatIconWindowHw = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="1.5" fill="none">
+    <rect x="9" y="3" width="6" height="8" rx="2" />
+    <rect x="10.5" y="11" width="3" height="10" rx="1.5" />
+  </svg>
+);
+
+const CatIconDoorHw = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="1.5" fill="none">
+    <rect x="5" y="2" width="14" height="20" rx="1" />
+    <circle cx="15.5" cy="12" r="1.4" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+const CatIconAccessories = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" strokeWidth="1.5" fill="none">
+    <rect x="3" y="9" width="18" height="6" rx="2" />
+    <line x1="6" y1="12" x2="9" y2="12" />
+    <line x1="11" y1="12" x2="14" y2="12" />
+    <line x1="16" y1="12" x2="18" y2="12" />
+  </svg>
+);
+
 type Category = {
   id: string;
   label: string;
@@ -542,6 +712,47 @@ const CATEGORIES: Category[] = [
     ]
   },
   {
+    id: 'window_hw',
+    label: 'Window Hardware',
+    icon: <CatIconWindowHw />,
+    items: [
+      { id: 'hw_handle', type: 'hardware', label: 'Window Handle', icon: <IconHwHandle /> },
+      { id: 'hw_espag_handle', type: 'hardware', label: 'Espagnolette Handle', icon: <IconHwEspag /> },
+      { id: 'hw_tilt_turn_handle', type: 'hardware', label: 'Tilt & Turn Handle', icon: <IconHwTiltTurn /> },
+      { id: 'hw_hinge', type: 'hardware', label: 'Window Hinge (pair)', icon: <IconHwHinge /> },
+      { id: 'hw_friction_stay', type: 'hardware', label: 'Friction Stay (pair)', icon: <IconHwFrictionStay /> },
+      { id: 'hw_restrictor', type: 'hardware', label: 'Opening Restrictor', icon: <IconHwRestrictor /> },
+      { id: 'hw_locking_point', type: 'hardware', label: 'Locking Point', icon: <IconHwLockPoint /> },
+      { id: 'hw_security_striker', type: 'hardware', label: 'Security Striker', icon: <IconHwStriker /> },
+    ]
+  },
+  {
+    id: 'door_hw',
+    label: 'Door Hardware',
+    icon: <CatIconDoorHw />,
+    items: [
+      { id: 'hw_door_handle', type: 'hardware', label: 'Lever Door Handle', icon: <IconHwDoorHandle /> },
+      { id: 'hw_pull_handle', type: 'hardware', label: 'Pull Handle', icon: <IconHwPullHandle /> },
+      { id: 'hw_multipoint_lock', type: 'hardware', label: 'Multipoint Lock', icon: <IconHwMultipoint /> },
+      { id: 'hw_euro_cylinder', type: 'hardware', label: 'Euro Cylinder', icon: <IconHwCylinder /> },
+      { id: 'hw_door_hinge', type: 'hardware', label: 'Door Hinges (set of 3)', icon: <IconHwDoorHinge /> },
+      { id: 'hw_door_closer', type: 'hardware', label: 'Door Closer', icon: <IconHwCloser /> },
+      { id: 'hw_flush_bolt', type: 'hardware', label: 'Flush / Shoot Bolt', icon: <IconHwFlushBolt /> },
+      { id: 'hw_door_stopper', type: 'hardware', label: 'Door Stopper', icon: <IconHwStopper /> },
+    ]
+  },
+  {
+    id: 'accessories',
+    label: 'Accessories',
+    icon: <CatIconAccessories />,
+    items: [
+      { id: 'hw_trickle_vent', type: 'hardware', label: 'Trickle Ventilator', icon: <IconHwVent /> },
+      { id: 'hw_drainage_cover', type: 'hardware', label: 'Drainage Cover', icon: <IconHwDrain /> },
+      { id: 'mesh_bug', type: 'filling', label: 'Insect Mesh', icon: <IconFillMesh /> },
+      { id: 'grid_georgian_2x2', type: 'filling', label: 'Georgian Bar 2×2', icon: <IconGeorgian2x2 /> },
+    ]
+  },
+  {
     id: 'fillings',
     label: 'Fillings',
     icon: <CatIconFillings />,
@@ -568,7 +779,8 @@ const CATEGORIES: Category[] = [
 export default function DraggableShapePalette({
   onSelectItem,
   onOpenQuote,
-  onOpen3D
+  onOpen3D,
+  onDragItem
 }: DraggableShapePaletteProps) {
   const [activeCategory, setActiveCategory] = useState<string>('shapes');
   const [isSubPaletteOpen, setIsSubPaletteOpen] = useState(true);
@@ -578,6 +790,11 @@ export default function DraggableShapePalette({
   const handleDragStart = (e: React.DragEvent<HTMLDivElement>, item: PaletteItem) => {
     e.dataTransfer.setData('text/plain', item.id);
     e.dataTransfer.effectAllowed = 'copy';
+    onDragItem?.(item.id);
+  };
+
+  const handleDragEnd = () => {
+    onDragItem?.(null);
   };
 
   return (
@@ -660,6 +877,7 @@ export default function DraggableShapePalette({
                       key={`${item.id}-${i}`}
                       draggable
                       onDragStart={(e) => handleDragStart(e, item)}
+                      onDragEnd={handleDragEnd}
                       onClick={() => onSelectItem(item)}
                       title={item.label}
                       className="aspect-square bg-white border border-slate-200 rounded flex items-center justify-center text-slate-700 hover:text-blue-600 hover:border-blue-300 hover:shadow-sm cursor-grab active:cursor-grabbing hover:scale-105 transition-all p-1"

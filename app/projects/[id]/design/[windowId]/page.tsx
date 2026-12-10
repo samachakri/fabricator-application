@@ -131,6 +131,29 @@ export default function WindowDesignerPage() {
     }
   }, [historyIndex, history]);
 
+  // Global CAD keyboard shortcuts: Ctrl+Z undo, Ctrl+Y / Ctrl+Shift+Z redo
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const t = e.target as HTMLElement | null;
+      const typing =
+        t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable);
+      const key = e.key.toLowerCase();
+      if (key === 'z' && !e.shiftKey && !typing) {
+        e.preventDefault();
+        handleUndo();
+      } else if ((key === 'y' || (key === 'z' && e.shiftKey)) && !typing) {
+        e.preventDefault();
+        handleRedo();
+      } else if (key === 's') {
+        e.preventDefault();
+        handleSaveDesignRef.current?.();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [handleUndo, handleRedo]);
+
   // Save design to persistent store
   const handleSaveDesign = useCallback(() => {
     if (!design) return;
@@ -144,6 +167,12 @@ export default function WindowDesignerPage() {
       setIsSaved(true);
     }, 400);
   }, [design, projectId, windowId, updateWindow]);
+
+  // Ref so the global Ctrl+S shortcut always saves the latest design
+  const handleSaveDesignRef = useRef<() => void>(handleSaveDesign);
+  useEffect(() => {
+    handleSaveDesignRef.current = handleSaveDesign;
+  }, [handleSaveDesign]);
 
   // Delete / Clear Canvas
   const handleDeleteCanvas = useCallback(() => {

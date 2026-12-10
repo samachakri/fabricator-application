@@ -66,7 +66,7 @@ function makeDesign(overrides: Partial<ParametricWindowDesign> = {}): Parametric
     transoms: [],
     glassConfigs: {},
     sashConfigs: {},
-    defaultGlass: { glassType: 'Toughened', thickness: 6, ratePerSqFt: 180 },
+    defaultGlass: { glassType: 'Toughened', thickness: 6, color: 'Clear', ratePerSqFt: 180 },
     defaultMesh: { type: 'None', ratePerSqFt: 0 },
     defaultHardware: { type: 'Standard Sliding Set', rate: 950 },
     ...overrides,

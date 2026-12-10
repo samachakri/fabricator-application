@@ -56,7 +56,13 @@ export function syncDividersFromPanels(design: ParametricWindowDesign): Parametr
   const transoms: DesignTransom[] = Array.from(ySet)
     .sort((a, b) => a - b)
     .map((r, i) => ({ id: `transom-0${i + 1}`, positionRatio: r, height: 60 }));
-  return { ...design, mullions, transoms };
+
+  // Hardware is owned by panels: drop items whose parent no longer exists so a
+  // deleted sash can never leave a floating handle behind.
+  const panelIds = new Set((design.panels || []).map((p) => p.id));
+  const hardware = (design.hardware || []).filter((h) => panelIds.has(h.panelId));
+
+  return { ...design, mullions, transoms, hardware };
 }
 
 function renumberPanels(panels: DesignPanel[]): DesignPanel[] {
@@ -753,6 +759,143 @@ export function deletePanel(design: ParametricWindowDesign, cellId: string): Par
 
 // Resize one column interval to an exact mm width, scaling the other columns
 // proportionally so widthRatios always sum to 1 (fixes PRD Rule 2.1 violation).
+// ---------------------------------------------------------------------------
+// Boundary-based interval remapping shared by column/row resizing, dimension
+// locks and equal distribution (CAD PRD Feature B/G).
+// ---------------------------------------------------------------------------
+const r4 = (n: number) => Number(n.toFixed(4));
+
+interface AxisInterval {
+  start: number;
+  end: number;
+  locked: boolean;
+}
+
+function extractIntervals(
+  panels: DesignPanel[],
+  axis: 'x' | 'y'
+): { bounds: number[]; intervals: AxisInterval[] } {
+  const set = new Set<number>([0, 1]);
+  panels.forEach((p) => {
+    const a0 = axis === 'x' ? p.xRatio || 0 : p.yRatio || 0;
+    const a1 = a0 + (axis === 'x' ? p.widthRatio || 1 : p.heightRatio || 1);
+    set.add(r4(a0));
+    set.add(r4(a1));
+  });
+  const bounds = Array.from(set).sort((a, b) => a - b);
+  const intervals: AxisInterval[] = [];
+  for (let i = 0; i < bounds.length - 1; i++) {
+    const start = bounds[i];
+    const end = bounds[i + 1];
+    const locked = panels.some((p) => {
+      const a0 = axis === 'x' ? p.xRatio || 0 : p.yRatio || 0;
+      const a1 = a0 + (axis === 'x' ? p.widthRatio || 1 : p.heightRatio || 1);
+      const lock = axis === 'x' ? p.widthLocked : p.heightLocked;
+      return Boolean(lock) && Math.abs(a0 - start) < 0.005 && Math.abs(a1 - end) < 0.005;
+    });
+    intervals.push({ start, end, locked });
+  }
+  return { bounds, intervals };
+}
+
+function remapAxis(
+  design: ParametricWindowDesign,
+  axis: 'x' | 'y',
+  newSpans: number[],
+  bounds: number[],
+  intervals: AxisInterval[]
+): ParametricWindowDesign {
+  // Cumulative new boundary positions, normalized to exactly [0, 1]
+  const total = newSpans.reduce((s, v) => s + v, 0);
+  if (total <= 0) return design;
+  const newBounds: number[] = [0];
+  let acc = 0;
+  for (let i = 0; i < newSpans.length; i++) {
+    acc += newSpans[i] / total;
+    newBounds.push(Math.min(1, acc));
+  }
+  newBounds[newBounds.length - 1] = 1;
+
+  const boundMap = new Map<number, number>();
+  bounds.forEach((b, i) => boundMap.set(b, newBounds[i]));
+
+  const mapV = (v: number): number => {
+    const key = r4(v);
+    const exact = boundMap.get(key);
+    if (exact !== undefined) return exact;
+    // Not on a boundary (shouldn't happen for panel edges) — interpolate
+    for (let i = 0; i < intervals.length; i++) {
+      const { start, end } = intervals[i];
+      if (v >= start && v <= end) {
+        const span = end - start;
+        if (span <= 0) return newBounds[i];
+        return newBounds[i] + ((v - start) / span) * (newBounds[i + 1] - newBounds[i]);
+      }
+    }
+    return v;
+  };
+
+  const panels = (design.panels || []).map((p) => {
+    if (p.isMeshShutter) return p;
+    if (axis === 'x') {
+      const x0 = p.xRatio || 0;
+      const x1 = x0 + (p.widthRatio || 1);
+      const nx0 = mapV(x0);
+      const nx1 = mapV(x1);
+      return { ...p, xRatio: nx0, widthRatio: Math.max(0.02, nx1 - nx0) };
+    }
+    const y0 = p.yRatio || 0;
+    const y1 = y0 + (p.heightRatio || 1);
+    const ny0 = mapV(y0);
+    const ny1 = mapV(y1);
+    return { ...p, yRatio: ny0, heightRatio: Math.max(0.02, ny1 - ny0) };
+  });
+  return syncDividersFromPanels({ ...design, panels });
+}
+
+function resizeAxisInterval(
+  design: ParametricWindowDesign,
+  axis: 'x' | 'y',
+  intStart: number,
+  intEnd: number,
+  targetMm: number,
+  innerMm: number
+): ParametricWindowDesign {
+  const targetSpan = targetMm / innerMm;
+  if (targetSpan <= 0.05 || targetSpan >= 0.95) return design;
+  const real = (design.panels || []).filter((p) => !p.isMeshShutter);
+  if (real.length === 0) return design;
+
+  const { bounds, intervals } = extractIntervals(real, axis);
+  const eps = 0.005;
+  const ti = intervals.findIndex(
+    (c) => Math.abs(c.start - intStart) < eps && Math.abs(c.end - intEnd) < eps
+  );
+  if (ti === -1) return design;
+
+  // Locked intervals keep their exact span; the change is absorbed only by the
+  // unlocked remainder (PRD: "lock the left field so it does not change").
+  let lockedOther = 0;
+  let unlockedOther = 0;
+  intervals.forEach((c, i) => {
+    if (i === ti) return;
+    const span = c.end - c.start;
+    if (c.locked) lockedOther += span;
+    else unlockedOther += span;
+  });
+  const remaining = 1 - targetSpan - lockedOther;
+  if (intervals.length > 1 && (remaining <= 0.02 || unlockedOther <= 0.0001)) return design;
+  const scale = unlockedOther > 0 ? remaining / unlockedOther : 1;
+
+  const newSpans = intervals.map((c, i) => {
+    const span = c.end - c.start;
+    if (i === ti) return targetSpan;
+    return c.locked ? span : span * scale;
+  });
+
+  return remapAxis(design, axis, newSpans, bounds, intervals);
+}
+
 export function resizeColumn(
   design: ParametricWindowDesign,
   colStart: number,
@@ -760,33 +903,66 @@ export function resizeColumn(
   targetMm: number,
   innerWidthMm: number
 ): ParametricWindowDesign {
-  const span = colEnd - colStart;
-  const targetSpan = targetMm / innerWidthMm;
-  if (targetSpan <= 0.05 || targetSpan >= 0.95) return design;
-  const otherSpan = 1 - span;
-  if (otherSpan <= 0.02) return design;
-  const scale = (1 - targetSpan) / otherSpan;
-
-  const mapX = (x: number): number => {
-    if (x <= colStart + 1e-6) return x * scale;
-    if (x >= colEnd - 1e-6) return colStart * scale + targetSpan + (x - colEnd) * scale;
-    // inside the edited column
-    return colStart * scale + ((x - colStart) / span) * targetSpan;
-  };
-
-  const panels = (design.panels || []).map((p) => {
-    if (p.isMeshShutter) return p;
-    const x0 = p.xRatio || 0;
-    const x1 = x0 + (p.widthRatio || 1);
-    const nx0 = mapX(x0);
-    const nx1 = mapX(x1);
-    return { ...p, xRatio: nx0, widthRatio: Math.max(0.02, nx1 - nx0) };
-  });
-  return syncDividersFromPanels({ ...design, panels });
+  return resizeAxisInterval(design, 'x', colStart, colEnd, targetMm, innerWidthMm);
 }
 
-// Resize one row interval to an exact mm height, scaling other rows
-// proportionally (supports any number of rows).
+// Distribute all columns (or rows) equally — explicit action, overrides locks.
+export function distributeColumnsEqually(design: ParametricWindowDesign): ParametricWindowDesign {
+  const real = (design.panels || []).filter((p) => !p.isMeshShutter);
+  const { bounds, intervals } = extractIntervals(real, 'x');
+  if (intervals.length < 2) return design;
+  const newSpans = intervals.map(() => 1 / intervals.length);
+  return remapAxis(design, 'x', newSpans, bounds, intervals);
+}
+
+export function distributeRowsEqually(design: ParametricWindowDesign): ParametricWindowDesign {
+  const real = (design.panels || []).filter((p) => !p.isMeshShutter);
+  const { bounds, intervals } = extractIntervals(real, 'y');
+  if (intervals.length < 2) return design;
+  const newSpans = intervals.map(() => 1 / intervals.length);
+  return remapAxis(design, 'y', newSpans, bounds, intervals);
+}
+
+// ---------------------------------------------------------------------------
+// Inside / outside viewing convention (CAD PRD Feature D).
+// Returns a horizontally mirrored copy for DRAWING only: hinge sides, opening
+// arrows and hardware swap sides, ids are preserved so selection still works.
+// Applying it twice returns the original geometry.
+// ---------------------------------------------------------------------------
+export function mirrorDesignForView(design: ParametricWindowDesign): ParametricWindowDesign {
+  const flipDir = (d: OpeningDirectionType): OpeningDirectionType => {
+    switch (d) {
+      case 'sliding_left':
+        return 'sliding_right';
+      case 'sliding_right':
+        return 'sliding_left';
+      case 'casement_left':
+        return 'casement_right';
+      case 'casement_right':
+        return 'casement_left';
+      default:
+        return d;
+    }
+  };
+  const panels = (design.panels || []).map((p) => ({
+    ...p,
+    xRatio: r4(1 - (p.xRatio || 0) - (p.widthRatio || 1)),
+    openingDirection: flipDir(p.openingDirection),
+  }));
+  const mullions = (design.mullions || [])
+    .map((m) => ({ ...m, positionRatio: r4(1 - m.positionRatio) }))
+    .sort((a, b) => a.positionRatio - b.positionRatio);
+  const hardware = (design.hardware || []).map((h) => ({
+    ...h,
+    edge: h.edge === 'left' ? ('right' as const) : h.edge === 'right' ? ('left' as const) : h.edge,
+    positionRatio:
+      h.edge === 'top' || h.edge === 'bottom' ? r4(1 - h.positionRatio) : h.positionRatio,
+  }));
+  return { ...design, panels, mullions, hardware };
+}
+
+// Resize one row interval to an exact mm height, scaling other unlocked rows
+// proportionally (supports any number of rows and height locks).
 export function resizeRow(
   design: ParametricWindowDesign,
   rowStart: number,
@@ -794,26 +970,5 @@ export function resizeRow(
   targetMm: number,
   innerHeightMm: number
 ): ParametricWindowDesign {
-  const span = rowEnd - rowStart;
-  const targetSpan = targetMm / innerHeightMm;
-  if (targetSpan <= 0.05 || targetSpan >= 0.95) return design;
-  const otherSpan = 1 - span;
-  if (otherSpan <= 0.02) return design;
-  const scale = (1 - targetSpan) / otherSpan;
-
-  const mapY = (y: number): number => {
-    if (y <= rowStart + 1e-6) return y * scale;
-    if (y >= rowEnd - 1e-6) return rowStart * scale + targetSpan + (y - rowEnd) * scale;
-    return rowStart * scale + ((y - rowStart) / span) * targetSpan;
-  };
-
-  const panels = (design.panels || []).map((p) => {
-    if (p.isMeshShutter) return p;
-    const y0 = p.yRatio || 0;
-    const y1 = y0 + (p.heightRatio || 1);
-    const ny0 = mapY(y0);
-    const ny1 = mapY(y1);
-    return { ...p, yRatio: ny0, heightRatio: Math.max(0.02, ny1 - ny0) };
-  });
-  return syncDividersFromPanels({ ...design, panels });
+  return resizeAxisInterval(design, 'y', rowStart, rowEnd, targetMm, innerHeightMm);
 }

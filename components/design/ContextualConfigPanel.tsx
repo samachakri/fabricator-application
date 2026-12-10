@@ -30,6 +30,14 @@ import {
   syncDividersFromPanels,
 } from '@/lib/design/templates';
 import {
+  getHardwareDef,
+  allowedEdgesFor,
+  updateHardwareItem,
+  removeHardwareItem,
+  duplicateHardwareItem,
+} from '@/lib/design/hardware';
+import { HardwareEdge } from '@/lib/design/types';
+import {
   Sparkles,
   DollarSign,
   Plus,
@@ -167,6 +175,20 @@ export function ContextualConfigPanel({
   const selectedMullion = selectedMullionIdx !== -1 ? design.mullions[selectedMullionIdx] : null;
   const selectedTransomIdx = (design.transoms || []).findIndex((t) => t.id === selectedId);
   const selectedTransom = selectedTransomIdx !== -1 ? design.transoms[selectedTransomIdx] : null;
+
+  // Selected drag-and-drop hardware item (CAD PRD Feature E/F)
+  const selectedHardware = (design.hardware || []).find((h) => h.id === selectedId) || null;
+  const hwParentPanelIdx = selectedHardware
+    ? (design.panels || []).findIndex((p) => p.id === selectedHardware.panelId)
+    : -1;
+  const hwParentPanel = hwParentPanelIdx !== -1 ? design.panels[hwParentPanelIdx] : null;
+  const hwParentDims = hwParentPanelIdx !== -1 ? calculatePanelDimensions(design, hwParentPanelIdx) : null;
+  const hwDef = selectedHardware ? getHardwareDef(selectedHardware.type) : undefined;
+  const hwEdgeLenMm = (() => {
+    if (!selectedHardware || !hwParentDims) return 0;
+    const vertical = selectedHardware.edge === 'left' || selectedHardware.edge === 'right';
+    return vertical ? hwParentDims.height : hwParentDims.width;
+  })();
 
   // Split selected bay vertically (shared, divider-synced)
   const handleSplitSelectedBay = () => {
@@ -564,6 +586,161 @@ export function ContextualConfigPanel({
               </div>
 
               {/* ===================================================== */}
+              {/* HARDWARE PROPERTIES INSPECTOR (CAD PRD Feature E/F)   */}
+              {/* ===================================================== */}
+              {selectedHardware && hwDef && (
+                <div className="mt-3 border-t border-slate-200 pt-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-800 uppercase text-[10px] flex items-center gap-1">
+                      <Wrench className="w-3 h-3" /> {selectedHardware.name}
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-500">
+                      ₹{selectedHardware.rate} × {Math.max(1, selectedHardware.quantity)}
+                    </span>
+                  </div>
+
+                  <OutlinedField label="associated sash">
+                    <span className="text-xs font-semibold text-slate-700">
+                      {hwParentPanel ? `${hwParentPanel.name || hwParentPanel.id} (${hwParentPanel.panelType})` : '⚠ missing panel'}
+                    </span>
+                  </OutlinedField>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <OutlinedField label="mounting edge">
+                      <select
+                        value={selectedHardware.edge}
+                        onChange={(e) => {
+                          onUpdateDesign(
+                            updateHardwareItem(design, selectedHardware.id, {
+                              edge: e.target.value as HardwareEdge,
+                            })
+                          );
+                        }}
+                        className="w-full text-xs font-medium focus:outline-none bg-transparent appearance-none"
+                      >
+                        {(hwParentPanel
+                          ? allowedEdgesFor(hwParentPanel, selectedHardware.type)
+                          : [selectedHardware.edge]
+                        ).map((edge) => (
+                          <option key={edge} value={edge}>
+                            {edge}
+                          </option>
+                        ))}
+                      </select>
+                    </OutlinedField>
+                    <OutlinedField label={`offset mm (of ${hwEdgeLenMm || '—'})`}>
+                      <input
+                        type="number"
+                        min={0}
+                        max={hwEdgeLenMm || 9999}
+                        value={Math.round(selectedHardware.positionRatio * (hwEdgeLenMm || 0))}
+                        onChange={(e) => {
+                          const mm = Number(e.target.value) || 0;
+                          if (hwEdgeLenMm > 0) {
+                            onUpdateDesign(
+                              updateHardwareItem(design, selectedHardware.id, {
+                                positionRatio: Math.max(0.02, Math.min(0.98, mm / hwEdgeLenMm)),
+                              })
+                            );
+                          }
+                        }}
+                        className="w-full text-xs font-mono font-medium focus:outline-none bg-transparent"
+                      />
+                    </OutlinedField>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <OutlinedField label="colour">
+                      <select
+                        value={selectedHardware.color}
+                        onChange={(e) =>
+                          onUpdateDesign(
+                            updateHardwareItem(design, selectedHardware.id, { color: e.target.value })
+                          )
+                        }
+                        className="w-full text-xs font-medium focus:outline-none bg-transparent appearance-none"
+                      >
+                        {hwDef.colors.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </OutlinedField>
+                    {hwDef.rotatable ? (
+                      <OutlinedField label="rotation">
+                        <select
+                          value={selectedHardware.rotation || 0}
+                          onChange={(e) =>
+                            onUpdateDesign(
+                              updateHardwareItem(design, selectedHardware.id, {
+                                rotation: Number(e.target.value) as 0 | 90 | 180 | 270,
+                              })
+                            )
+                          }
+                          className="w-full text-xs font-medium focus:outline-none bg-transparent appearance-none"
+                        >
+                          {[0, 90, 180, 270].map((r) => (
+                            <option key={r} value={r}>
+                              {r}°
+                            </option>
+                          ))}
+                        </select>
+                      </OutlinedField>
+                    ) : (
+                      <OutlinedField label="qty">
+                        <input
+                          type="number"
+                          min={1}
+                          max={10}
+                          value={Math.max(1, selectedHardware.quantity)}
+                          onChange={(e) =>
+                            onUpdateDesign(
+                              updateHardwareItem(design, selectedHardware.id, {
+                                quantity: Math.max(1, Math.min(10, Number(e.target.value) || 1)),
+                              })
+                            )
+                          }
+                          className="w-full text-xs font-mono font-medium focus:outline-none bg-transparent"
+                        />
+                      </OutlinedField>
+                    )}
+                  </div>
+
+                  <p className="text-[10px] text-slate-400 leading-snug">
+                    {hwDef.placementHint} Drawing symbol only — machining positions come from
+                    verified supplier specs.
+                  </p>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const dup = duplicateHardwareItem(design, selectedHardware.id);
+                        if (dup) {
+                          onUpdateDesign(dup.design);
+                          onSelectComponent({ type: 'hardware', id: dup.newId });
+                        }
+                      }}
+                      className="flex-1 px-2 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded text-[11px] font-bold transition-colors"
+                    >
+                      Duplicate (Ctrl+D)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateDesign(removeHardwareItem(design, selectedHardware.id));
+                        onSelectComponent(null);
+                      }}
+                      className="px-2 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded text-[11px] font-bold transition-colors flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3 h-3" /> Remove
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* ===================================================== */}
               {/* CONTEXTUAL SELECTED-ELEMENT INSPECTOR                 */}
               {/* ===================================================== */}
               {selectedPanel && (
@@ -578,6 +755,46 @@ export function ContextualConfigPanel({
                       </span>
                     )}
                   </div>
+
+                  {/* Dimension locks (CAD PRD Feature B/G) */}
+                  {!selectedPanel.isMeshShutter && (
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <label className="flex items-center justify-between cursor-pointer border border-slate-200 rounded px-2 py-1.5">
+                        <span className="text-[10px] font-medium text-slate-700 flex items-center gap-1">
+                          <Lock className="w-3 h-3" /> Lock width
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={selectedPanel.widthLocked ?? false}
+                          onChange={(e) =>
+                            onUpdateDesign({
+                              ...design,
+                              panels: design.panels.map((p) =>
+                                p.id === selectedPanel.id ? { ...p, widthLocked: e.target.checked } : p
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="flex items-center justify-between cursor-pointer border border-slate-200 rounded px-2 py-1.5">
+                        <span className="text-[10px] font-medium text-slate-700 flex items-center gap-1">
+                          <Lock className="w-3 h-3" /> Lock height
+                        </span>
+                        <input
+                          type="checkbox"
+                          checked={selectedPanel.heightLocked ?? false}
+                          onChange={(e) =>
+                            onUpdateDesign({
+                              ...design,
+                              panels: design.panels.map((p) =>
+                                p.id === selectedPanel.id ? { ...p, heightLocked: e.target.checked } : p
+                              ),
+                            })
+                          }
+                        />
+                      </label>
+                    </div>
+                  )}
 
                   {/* Mesh shutter reinforcing transom */}
                   {selectedPanel.isMeshShutter && (

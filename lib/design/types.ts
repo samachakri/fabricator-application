@@ -36,6 +36,50 @@ export type WindowTypeName =
   | 'Bay Window'
   | 'Corner Window';
 
+// ---------------------------------------------------------------------------
+// Semantic drag-and-drop hardware components (CAD PRD Feature E / F)
+// Every hardware item is an intelligent component: it belongs to a panel,
+// mounts on a specific sash edge and carries its own placement rules.
+// ---------------------------------------------------------------------------
+export type HardwareItemType =
+  // Window hardware
+  | 'handle'
+  | 'espag_handle'
+  | 'tilt_turn_handle'
+  | 'hinge'
+  | 'friction_stay'
+  | 'restrictor'
+  | 'locking_point'
+  | 'security_striker'
+  // Door hardware
+  | 'door_handle'
+  | 'pull_handle'
+  | 'multipoint_lock'
+  | 'euro_cylinder'
+  | 'door_hinge'
+  | 'door_closer'
+  | 'flush_bolt'
+  | 'door_stopper'
+  // Accessories
+  | 'trickle_vent'
+  | 'drainage_cover';
+
+export type HardwareEdge = 'left' | 'right' | 'top' | 'bottom';
+
+export interface HardwareItem {
+  id: string; // e.g. "hw-01"
+  type: HardwareItemType;
+  name: string; // display name, e.g. "Espag Handle"
+  panelId: string; // parent sash/panel association (semantic, never free-floating)
+  edge: HardwareEdge; // mounting edge on the parent panel
+  // Position along the edge, 0..1 (vertical edges: 0 = bottom; horizontal edges: 0 = left)
+  positionRatio: number;
+  color: string; // 'White' | 'Black' | 'Silver'
+  rotation?: 0 | 90 | 180 | 270;
+  rate: number; // unit cost in ₹
+  quantity: number; // e.g. hinge pairs ship as qty 2
+}
+
 export interface GlassComponentConfig {
   glassType: GlassTypeName;
   thickness: number; // in mm, e.g. 5, 6, 8, 10
@@ -122,6 +166,11 @@ export interface DesignPanel {
   trackIndex?: number; // 1-based sliding track assignment (1 = innermost)
   doorLeaf?: 'master' | 'slave'; // French door active/passive leaf
   midRailRatio?: number; // horizontal mid-rail position (0-1) on door leaves
+
+  // Dimension locks (CAD PRD Feature B/G): a locked bay keeps its exact mm
+  // size when a neighbouring division is dragged or resized.
+  widthLocked?: boolean;
+  heightLocked?: boolean;
 }
 
 export interface DesignMullion {
@@ -206,6 +255,13 @@ export interface ParametricWindowDesign {
   bayWindow?: BayWindowConfig;
   couplings?: number; // number of structural H-coupler joints (3mm expansion each)
 
+  // Drag-and-drop hardware components placed on sashes/doors (CAD PRD Feature E/F)
+  hardware?: HardwareItem[];
+
+  // Drawing convention: elevation viewed from inside (default) or outside.
+  // Flips hinge sides, opening arrows and hardware positions in the drawing.
+  viewFrom?: 'inside' | 'outside';
+
   // Additional sections / custom hardware added manually by user
   customSections?: CustomSectionItem[];
 
@@ -260,8 +316,13 @@ export interface DesignValidationIssue {
     | 'DGU_SPACER_TOO_THIN'
     | 'CUTOUT_EDGE_CLEARANCE'
     | 'PANEL_TOO_NARROW'
-    | 'BALANCE_OVERLOAD';
+    | 'BALANCE_OVERLOAD'
+    | 'HARDWARE_ORPHANED'
+    | 'HARDWARE_INCOMPATIBLE'
+    | 'HARDWARE_INVALID_EDGE'
+    | 'HARDWARE_DUPLICATE';
   severity: 'error' | 'warning';
   message: string;
   panelId?: string;
+  hardwareId?: string;
 }
